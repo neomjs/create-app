@@ -164,6 +164,21 @@ You can run each script via
 *   `generate-docs-json`: writes the data the docs app of a `--docs` workspace reads. Run it once before that app shows anything, and again when you change your app code (e.g. adding new files).
 *   `bundle-browser-deps`: builds the browser bundles the engine loads from `node_modules/neo.mjs/dist/`. The npm package ships none of them. `npm install` builds the two the engine imports at startup (`parse5`, `marked`); run this script for the ones loaded on demand (Mermaid, Monaco, highlight.js).
 
+### Copying the engine's examples
+`npm run copy-examples` copies the installed engine's `examples/` into your workspace, together with the datasets and
+images they read (`resources/examples/`). The file server serves each one, e.g.
+`http://localhost:8080/examples/tableFiltering/`, and after `npm run build-all` also below `dist/development/` and
+`dist/production/`.
+
+The ESM build compiles only the folders your `package.json` declares. To build a copied example as ES modules, add its
+folder and the shared resources to `neo.esmSourceRoots` (beside `neo.buildTools`), run `npm run build-dist-esm`, and
+open `dist/esm/examples/tableFiltering/`:
+```json
+"neo": {
+    "esmSourceRoots": ["examples/tableFiltering", "resources/examples"]
+}
+```
+
 ## Working on your new neo.mjs App
 It is recommended to use the development mode (non dist version) for developing your App(s).
 This way you can just reload the App page whenever you change the code base.
