@@ -3,7 +3,8 @@
  * @summary Contract checks for the first run: `server-start` starts the engine's file server, no webpack, and opens
  * the app the generator wrote, with the app name as data in the workspace's server script and never in a shell line;
  * a workspace gets no `src/index.js`, no `webpack-dev-server` and no command that runs the engine's own test suite,
- * its styles are plain CSS under `resources/css` with no Sass, and the engine's docs app is copied only with `--docs`.
+ * its styles are plain CSS under `resources/css` with no Sass, in `src` and the folders the workspace's theme map names
+ * for its themes, and the engine's docs app is copied only with `--docs`.
  * A workspace declares only the packages its first run imports; the build tools stand under `neo.buildTools` as a
  * recipe, and `buildScripts/addBuildTools.mjs` installs them once. The generator runs for real in a throwaway
  * directory; the stand-in for npm it runs with installs nothing, so each workspace gets the slice of the installed
@@ -44,20 +45,39 @@ const
         assert.equal(globalThis.fileServerRuns.length, 1, 'the script starts the server once');
         return globalThis.fileServerRuns[0].open
     },
-    run = (workspace, ...options) => {
+    // What the engine's theme build maps for a workspace: each theme class's folders, with Engine 14.1 names. The
+    // engine maps any `.neo-theme-*` class a stylesheet declares, beyond the names create-theme writes.
+    themeMap = {themes: {
+        'neo-theme-Brand_acme': ['theme-brand'],
+        'neo-theme-cyberpunk' : ['theme-cyberpunk'],
+        'neo-theme-dark'      : ['theme-classic'],
+        'neo-theme-light'     : ['theme-classic'],
+        'neo-theme-neo-light' : ['theme-neo', 'theme-neo-light']
+    }},
+    // The folders under resources/css that hold the app's folder
+    appFolders = workspace => fs.readdirSync(path.join(root, workspace, 'resources/css'))
+        .filter(folder => exists(workspace, 'resources/css', folder, 'apps/myapp')).sort(),
+    attemptWithMap = (workspace, map, ...options) => {
         const engine = path.join(root, workspace, 'node_modules/neo.mjs');
 
         // What a real install leaves behind: the docs app is always there, so only the option decides the copy
-        write(path.join(engine, 'buildScripts/build/themes.mjs'), '');
+        write(path.join(engine, 'buildScripts/build/themes.mjs'),
+            `import fs from 'node:fs';\nfs.mkdirSync('resources', {recursive: true});\nfs.writeFileSync('resources/theme-map.json', ${JSON.stringify(JSON.stringify(map))});\n`);
+        write(path.join(engine, 'src/DefaultConfig.mjs'),
+            "export default {themes: ['neo-theme-light', 'neo-theme-dark', 'neo-theme-neo-light']};\n");
         write(path.join(engine, 'docs/app/view/Viewport.mjs'),    '');
         write(path.join(engine, 'docs/examples.json'),            '[]');
         write(path.join(engine, 'docs/neo-config.json'),          '{}');
         write(path.join(engine, 'docs/resources/logo.svg'),       '<svg/>');
         writeEngineFileServer(path.join(root, workspace));
 
-        const result = spawnSync(process.execPath, [
+        return spawnSync(process.execPath, [
             generator, '-w', workspace, '-n', 'MyApp', '-t', 'neo-theme-dark', '-u', 'no', '-s', 'false', '--no-agent', ...options
-        ], {cwd: root, encoding: 'utf-8', env: {...process.env, PATH: bin + path.delimiter + process.env.PATH}});
+        ], {cwd: root, encoding: 'utf-8', env: {...process.env, PATH: bin + path.delimiter + process.env.PATH}})
+    },
+    attempt = (workspace, ...options) => attemptWithMap(workspace, themeMap, ...options),
+    run = (workspace, ...options) => {
+        const result = attempt(workspace, ...options);
 
         assert.equal(result.status, 0, result.stderr);
         return JSON.parse(fs.readFileSync(path.join(root, workspace, 'package.json'), 'utf-8'))
@@ -138,13 +158,51 @@ try {
         assert.equal(neoConfig('addons4').mainThreadAddons, undefined, '-m Stylesheet writes no mainThreadAddons key');
     }
 
-    // ── Styles are plain CSS: the app's folder per theme under resources/css, and no Sass anywhere ─────────────────
+    // ── Styles are plain CSS: the app's folder in src and in each folder its themes map to, and no Sass anywhere ───
     {
-        const {devDependencies, neo} = JSON.parse(fs.readFileSync(path.join(root, 'plain/package.json'), 'utf-8'));
+        const {devDependencies, neo} = JSON.parse(fs.readFileSync(path.join(root, 'plain/package.json'), 'utf-8')),
+              {themes}               = JSON.parse(fs.readFileSync(path.join(root, 'plain/resources/theme-map.json'), 'utf-8')),
+              neoConfig              = workspace => JSON.parse(fs.readFileSync(path.join(root, workspace, 'apps/myapp/neo-config.json'), 'utf-8'));
 
-        for (const folder of ['src', 'theme-dark', 'theme-light', 'theme-neo-light']) {
-            assert.ok(exists('plain', `resources/css/${folder}/apps/myapp`), `resources/css/${folder} holds the app's folder`)
-        }
+        // AC-1: the folders come from the workspace's theme map, so no 14.0 folder name survives a move
+        assert.deepEqual(appFolders('plain'), ['src', ...themes['neo-theme-dark']].sort(), '-t neo-theme-dark: src and the mapped folders');
+        assert.equal(exists('plain', 'resources/css/theme-dark'), false, 'no theme-dark folder');
+        assert.equal(exists('plain', 'resources/css/theme-light'), false, 'no theme-light folder');
+        assert.deepEqual(neoConfig('plain').themes, ['neo-theme-dark'], 'the app selects the checked class');
+
+        // -t all: the folders and the app's themes come from one list, the engine's default themes first
+        run('allthemes', '-t', 'all');
+        assert.deepEqual(appFolders('allthemes'), ['src', ...new Set(Object.values(themes).flat())].sort(), '-t all: every mapped folder');
+        assert.deepEqual(neoConfig('allthemes').themes,
+            ['neo-theme-light', 'neo-theme-dark', 'neo-theme-neo-light', 'neo-theme-Brand_acme', 'neo-theme-cyberpunk'],
+            '-t all: every mapped class, the default first');
+
+        // -t selects every class the map holds, as the theme question does
+        run('brandtheme', '-t', 'neo-theme-Brand_acme');
+        assert.deepEqual(appFolders('brandtheme'), ['src', 'theme-brand'], '-t takes a mapped class beyond the create-theme names');
+        assert.deepEqual(neoConfig('brandtheme').themes, ['neo-theme-Brand_acme'], 'and the app selects it');
+
+        // AC-3
+        run('nothemes', '-t', 'none');
+        assert.deepEqual(appFolders('nothemes'), ['src'], '-t none creates no theme folder');
+        assert.deepEqual(neoConfig('nothemes').themes, [], '-t none selects no theme');
+
+        // AC-2: the map decides which classes exist; the parser only checks the shape, before any file is written
+        const unmapped = attempt('unmapped', '-t', 'neo-theme-acme');
+        assert.notEqual(unmapped.status, 0, 'an unmapped class fails');
+        assert.match(unmapped.stderr, /maps no neo-theme-acme/, 'it names the class');
+        Object.keys(themes).forEach(theme => assert.match(unmapped.stderr, new RegExp(theme), `it lists ${theme}`));
+        assert.equal(exists('unmapped', 'apps/myapp/neo-config.json'), false, 'and writes no neo-config.json');
+
+        const shapeless = attempt('shapeless', '-t', 'acme');
+        assert.notEqual(shapeless.status, 0, 'a value that is no theme class fails');
+        assert.equal(exists('shapeless', 'apps'), false, 'at parse time, before the workspace has an app');
+
+        // Engine 14.0 maps no theme classes: no folder is guessed, even for -t all
+        const classless = attemptWithMap('classless', {Neo: {}}, '-t', 'all');
+        assert.notEqual(classless.status, 0, 'a map without theme classes fails');
+        assert.match(classless.stderr, /no theme classes/, 'it says so');
+        assert.deepEqual(appFolders('classless'), ['src'], 'and creates no theme folder');
 
         assert.equal(exists('plain', 'resources/scss'), false, 'no resources/scss');
         assert.deepEqual(fs.readdirSync(path.join(root, 'plain'), {recursive: true}).filter(file => file.endsWith('.scss')), [], 'no .scss file');

@@ -1,8 +1,7 @@
 export default {
     /**
-     * @summary Creates the app's style folders under `resources/css`: `src` and one per theme, each with
-     * `apps/<app>`. The engine's theme build reads plain CSS files there, so nothing is seeded: plain CSS has
-     * no `@import` chain to start.
+     * @summary Creates the app's `resources/css/src/apps/<app>` folder. Its theme folders wait for the engine's theme
+     * build, which names them: {@link #initThemes}.
      * @param {String} appName
      * @param {String} workspace
      * @param {Object} fs
@@ -10,10 +9,22 @@ export default {
      * @param {Object} path
      */
     init(appName, workspace, fs, os, path) {
-        const appFolder = path.join('apps', appName.toLowerCase());
+        fs.mkdirpSync(path.join(workspace, 'resources/css/src/apps', appName.toLowerCase()))
+    },
 
-        ['src', 'theme-dark', 'theme-light', 'theme-neo-light'].forEach(folder => {
-            fs.mkdirpSync(path.join(workspace, 'resources/css', folder, appFolder))
+    /**
+     * @summary Creates `apps/<app>` in each folder the selected themes map to, so a sheet placed there is built. The
+     * engine's theme build writes the map, and nothing is seeded: plain CSS has no `@import` chain to start.
+     * @param {String}   appName
+     * @param {String}   workspace
+     * @param {String[]} themes The app's theme classes; `none`, which the map lacks, adds no folder
+     * @param {Object}   mapped The `themes` of the workspace's `resources/theme-map.json`: each theme class's folders
+     * @param {Object}   fs
+     * @param {Object}   path
+     */
+    initThemes(appName, workspace, themes, mapped, fs, path) {
+        new Set(themes.flatMap(theme => mapped[theme] ?? [])).forEach(folder => {
+            fs.mkdirpSync(path.join(workspace, 'resources/css', folder, 'apps', appName.toLowerCase()))
         })
     }
 };
