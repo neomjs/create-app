@@ -24,6 +24,13 @@ const cwd          = process.cwd(),
 fs.mkdirpSync(examplesPath);
 fs.copySync(path.join(cwd, 'node_modules/neo.mjs/examples'), examplesPath);
 
+// copy the datasets and images the examples read through Neo.config.resourcesPath (basePath + 'resources/')
+const resourcesPath = path.join(cwd, 'node_modules/neo.mjs/resources/examples');
+
+if (fs.existsSync(resourcesPath)) {
+    fs.copySync(resourcesPath, path.join(cwd, 'resources/examples'))
+}
+
 const isFile = fileName => fs.lstatSync(fileName).isFile();
 
 const parseFolder = (folderPath, index) => {
@@ -41,8 +48,10 @@ const parseFolder = (folderPath, index) => {
                     prefix += '../'
                 }
 
+                // The App Worker imports `../../${appPath}` from node_modules/neo.mjs/src/worker/, so an entry takes
+                // the fixed '../../' at every depth, as a generated app does; only the worker base path is page-relative.
                 Object.assign(content, {
-                    appPath       : prefix + content.appPath,
+                    appPath       : '../../' + content.appPath,
                     mainPath      : '../node_modules/neo.mjs/src/Main.mjs',
                     workerBasePath: `${prefix}../node_modules/neo.mjs/src/worker/`
                 });

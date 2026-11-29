@@ -37,6 +37,9 @@ jobs:
       - name: First-run contract
         run: node scripts/test-neo-app.mjs
 
+      - name: Copied-examples contract
+        run: node scripts/test-copy-examples.mjs
+
       # Last, because it reads npm: before a major is published the pin resolves to nothing, and a step that fails
       # skips every step after it
       - name: Generated devDependencies and build tools match the pinned engine release
