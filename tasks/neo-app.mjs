@@ -40,11 +40,12 @@ const
         const names = value.split(',').map(name => sanitizeInput(name)).filter(Boolean);
         return [...(previous ?? []), ...names];
     },
-    // Only the shape: which classes exist is the installed engine's to say, once its theme build has mapped them
+    // Only the prefix every theme class carries: which classes exist is the installed engine's to say, once its
+    // theme build has mapped them
     parseTheme = value => {
         const theme = sanitizeInput(value);
 
-        if (!/^(all|none|neo-theme(-[a-z0-9]+)+)$/.test(theme)) {
+        if (!/^(all|none|neo-theme-\S+)$/.test(theme)) {
             throw new InvalidArgumentError('Use a theme class like neo-theme-neo-light, all or none.');
         }
 

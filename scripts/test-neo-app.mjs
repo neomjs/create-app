@@ -45,12 +45,14 @@ const
         assert.equal(globalThis.fileServerRuns.length, 1, 'the script starts the server once');
         return globalThis.fileServerRuns[0].open
     },
-    // What the engine's theme build maps for a workspace: each theme class's folders, with Engine 14.1 names
+    // What the engine's theme build maps for a workspace: each theme class's folders, with Engine 14.1 names. The
+    // engine maps any `.neo-theme-*` class a stylesheet declares, beyond the names create-theme writes.
     themeMap = {themes: {
-        'neo-theme-cyberpunk': ['theme-cyberpunk'],
-        'neo-theme-dark'     : ['theme-classic'],
-        'neo-theme-light'    : ['theme-classic'],
-        'neo-theme-neo-light': ['theme-neo', 'theme-neo-light']
+        'neo-theme-Brand_acme': ['theme-brand'],
+        'neo-theme-cyberpunk' : ['theme-cyberpunk'],
+        'neo-theme-dark'      : ['theme-classic'],
+        'neo-theme-light'     : ['theme-classic'],
+        'neo-theme-neo-light' : ['theme-neo', 'theme-neo-light']
     }},
     // The folders under resources/css that hold the app's folder
     appFolders = workspace => fs.readdirSync(path.join(root, workspace, 'resources/css'))
@@ -169,6 +171,11 @@ try {
         run('allthemes', '-t', 'all');
         assert.deepEqual(appFolders('allthemes'), ['src', ...new Set(Object.values(themes).flat())].sort(), '-t all: every mapped folder');
         assert.equal(neoConfig('allthemes').themes, undefined, '-t all keeps the engine default');
+
+        // -t selects every class the map holds, as the theme question does
+        run('brandtheme', '-t', 'neo-theme-Brand_acme');
+        assert.deepEqual(appFolders('brandtheme'), ['src', 'theme-brand'], '-t takes a mapped class beyond the create-theme names');
+        assert.deepEqual(neoConfig('brandtheme').themes, ['neo-theme-Brand_acme'], 'and the app selects it');
 
         // AC-3
         run('nothemes', '-t', 'none');
