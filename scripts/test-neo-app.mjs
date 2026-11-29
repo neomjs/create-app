@@ -63,6 +63,8 @@ const
         // What a real install leaves behind: the docs app is always there, so only the option decides the copy
         write(path.join(engine, 'buildScripts/build/themes.mjs'),
             `import fs from 'node:fs';\nfs.mkdirSync('resources', {recursive: true});\nfs.writeFileSync('resources/theme-map.json', ${JSON.stringify(JSON.stringify(map))});\n`);
+        write(path.join(engine, 'src/DefaultConfig.mjs'),
+            "export default {themes: ['neo-theme-light', 'neo-theme-dark', 'neo-theme-neo-light']};\n");
         write(path.join(engine, 'docs/app/view/Viewport.mjs'),    '');
         write(path.join(engine, 'docs/examples.json'),            '[]');
         write(path.join(engine, 'docs/neo-config.json'),          '{}');
@@ -168,9 +170,12 @@ try {
         assert.equal(exists('plain', 'resources/css/theme-light'), false, 'no theme-light folder');
         assert.deepEqual(neoConfig('plain').themes, ['neo-theme-dark'], 'the app selects the checked class');
 
+        // -t all: the folders and the app's themes come from one list, the engine's default themes first
         run('allthemes', '-t', 'all');
         assert.deepEqual(appFolders('allthemes'), ['src', ...new Set(Object.values(themes).flat())].sort(), '-t all: every mapped folder');
-        assert.equal(neoConfig('allthemes').themes, undefined, '-t all keeps the engine default');
+        assert.deepEqual(neoConfig('allthemes').themes,
+            ['neo-theme-light', 'neo-theme-dark', 'neo-theme-neo-light', 'neo-theme-Brand_acme', 'neo-theme-cyberpunk'],
+            '-t all: every mapped class, the default first');
 
         // -t selects every class the map holds, as the theme question does
         run('brandtheme', '-t', 'neo-theme-Brand_acme');

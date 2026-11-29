@@ -17,15 +17,13 @@ export default {
      * engine's theme build writes the map, and nothing is seeded: plain CSS has no `@import` chain to start.
      * @param {String}   appName
      * @param {String}   workspace
-     * @param {String[]} themes The selected theme classes, `['all']` or `['none']`
+     * @param {String[]} themes The app's theme classes; `none`, which the map lacks, adds no folder
      * @param {Object}   mapped The `themes` of the workspace's `resources/theme-map.json`: each theme class's folders
      * @param {Object}   fs
      * @param {Object}   path
      */
     initThemes(appName, workspace, themes, mapped, fs, path) {
-        const classes = themes.includes('all') ? Object.keys(mapped) : themes.filter(theme => theme !== 'none');
-
-        new Set(classes.flatMap(theme => mapped[theme])).forEach(folder => {
+        new Set(themes.flatMap(theme => mapped[theme] ?? [])).forEach(folder => {
             fs.mkdirpSync(path.join(workspace, 'resources/css', folder, 'apps', appName.toLowerCase()))
         })
     }

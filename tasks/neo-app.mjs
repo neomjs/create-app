@@ -21,7 +21,7 @@ import fs                                      from 'fs-extra';
 import inquirer                                from 'inquirer';
 import os                                      from 'os';
 import path                                    from 'path';
-import {fileURLToPath}                         from 'url';
+import {fileURLToPath, pathToFileURL}          from 'url';
 
 const
     __dirname     = fileURLToPath(path.dirname(import.meta.url)),
@@ -244,17 +244,26 @@ if (programOpts.info) {
             }
 
             const choices = [...Object.keys(mapped).sort(), 'all', 'none'],
-                  themes  = [programOpts.themes ?? (await inquirer.prompt([{
+                  choice  = programOpts.themes ?? (await inquirer.prompt([{
                       type   : 'list',
                       name   : 'themes',
                       message: 'Please choose a Design-Theme for your Neo.mjs App:',
                       choices,
                       default: 'all'
-                  }])).themes];
+                  }])).themes;
 
-            if (!choices.includes(themes[0])) {
-                console.error(chalk.red(`neo-app: the installed engine maps no ${themes[0]}. Choose one of: ${choices.join(', ')}.`));
+            if (!choices.includes(choice)) {
+                console.error(chalk.red(`neo-app: the installed engine maps no ${choice}. Choose one of: ${choices.join(', ')}.`));
                 process.exit(1);
+            }
+
+            let themes = [choice];
+
+            if (choice === 'all') {
+                // Every mapped class, the engine's default themes first, so the app still boots in its default theme
+                const {themes: defaults} = (await import(pathToFileURL(path.join(cwd, workspace, 'node_modules/neo.mjs/src/DefaultConfig.mjs')).href)).default;
+
+                themes = [...defaults.filter(theme => mapped[theme]), ...Object.keys(mapped).filter(theme => !defaults.includes(theme)).sort()]
             }
 
             createNeoConfigJson.init(appName, appPath, fs, mainThreadAddons, os, path, themes, useSharedWorkers, useServiceWorker, programOpts.agent);
