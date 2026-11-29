@@ -39,6 +39,16 @@ const
     collectAddons = (value, previous) => {
         const names = value.split(',').map(name => sanitizeInput(name)).filter(Boolean);
         return [...(previous ?? []), ...names];
+    },
+    // Only the shape: which classes exist is the installed engine's to say, once its theme build has mapped them
+    parseTheme = value => {
+        const theme = sanitizeInput(value);
+
+        if (!/^(all|none|neo-theme(-[a-z0-9]+)+)$/.test(theme)) {
+            throw new InvalidArgumentError('Use a theme class like neo-theme-neo-light, all or none.');
+        }
+
+        return theme;
     };
 
 program
@@ -48,7 +58,7 @@ program
     .option('-n, --app-name <name>',                        'name of your app in PascalCase', sanitizeInput)
     .option('-m, --mainThreadAddons <names...>',             '"AmCharts", "AnalyticsByGoogle", "DragDrop", "HighlightJS", "LocalStorage", "MapboxGL", "Markdown", "Navigator", "ServiceWorker", "Siesta", "Stylesheet"', collectAddons)
     .option('-s, --start <name>',                           'start a web-server right after the build.', sanitizeInput, 'true')
-    .addOption(new Option('-t, --themes <name>',            'theme for your neo app').choices(['neo-theme-dark', 'neo-theme-light', 'neo-theme-neo-light', 'all', 'none']).argParser(sanitizeInput))
+    .addOption(new Option('-t, --themes <name>',            'theme class for your neo app, all or none').argParser(parseTheme))
     .addOption(new Option('-u, --useSharedWorkers <name>',  'use SharedWorkers').choices(['yes', 'no']).argParser(sanitizeInput))
     .addOption(new Option('-v, --useServiceWorker <value>', 'use ServiceWorker').choices(['yes', 'no']).argParser(sanitizeInput))
     .option('-w, --workspace <name>',                       'name of the project root folder', sanitizeInput)
@@ -139,16 +149,6 @@ if (programOpts.info) {
         });
     }
 
-    if (!programOpts.themes) {
-        questions.push({
-            type   : 'list',
-            name   : 'themes',
-            message: 'Please choose a Design-Theme for your Neo.mjs App:',
-            choices: ['neo-theme-dark', 'neo-theme-light', 'neo-theme-neo-light', 'all', 'none'],
-            default: 'all'
-        });
-    }
-
     if (!programOpts.useSharedWorkers) {
         questions.push({
             type   : 'list',
@@ -184,17 +184,12 @@ if (programOpts.info) {
         let appName          = programOpts.appName          || answers['appName'],
             mainThreadAddons = [...['DragDrop', 'Navigator', 'Stylesheet'], ...(programOpts.mainThreadAddons ?? [])]
                 .filter((name, index, list) => list.indexOf(name) === index),
-            themes           = programOpts.themes           || answers['themes'],
             useSharedWorkers = programOpts.useSharedWorkers || answers.useSharedWorkers,
             useServiceWorker = programOpts.useServiceWorker || 'no',
             workspace        = programOpts.workspace        || answers['workspace'],
             appPath          = path.join(workspace, '/apps/', appName.toLowerCase(), '/');
 
-        if (!Array.isArray(themes)) {
-            themes = [themes];
-        }
-
-        fs.mkdirp(appPath, err => {
+        fs.mkdirp(appPath, async err => {
             if (err) {
                 throw err;
             }
@@ -204,7 +199,6 @@ if (programOpts.info) {
             createIndexHtml    .init(appName, appPath, fs, os, path);
             createViewport     .init(appName, appPath, fs, os, path);
             createMyAppsJson   .init(appName, workspace, fs, os, path);
-            createNeoConfigJson.init(appName, appPath, fs, mainThreadAddons, os, path, themes, useSharedWorkers, useServiceWorker, programOpts.agent);
             createPackageJson  .init(appName, workspace, fs, os, path, programOpts.agent);
             createCssResources .init(appName, workspace, fs, os, path);
             createServerScript .init(appName, workspace, fs, os, path);
@@ -238,6 +232,32 @@ if (programOpts.info) {
                 env  : process.env,
                 stdio: 'inherit'
             });
+
+            // The build maps each theme class to its folders: the first point where the installed engine names its themes
+            const themeMap        = path.join(workspace, 'resources/theme-map.json'),
+                  {themes: mapped} = fs.existsSync(themeMap) ? requireJson(themeMap) : {};
+
+            if (!mapped) {
+                console.error(chalk.red(`neo-app: the theme build left no theme classes in ${themeMap}; Engine 14.1 and later write them. Run npm run build-themes in ${workspace} to see the build.`));
+                process.exit(1);
+            }
+
+            const choices = [...Object.keys(mapped).sort(), 'all', 'none'],
+                  themes  = [programOpts.themes ?? (await inquirer.prompt([{
+                      type   : 'list',
+                      name   : 'themes',
+                      message: 'Please choose a Design-Theme for your Neo.mjs App:',
+                      choices,
+                      default: 'all'
+                  }])).themes];
+
+            if (!choices.includes(themes[0])) {
+                console.error(chalk.red(`neo-app: the installed engine maps no ${themes[0]}. Choose one of: ${choices.join(', ')}.`));
+                process.exit(1);
+            }
+
+            createNeoConfigJson.init(appName, appPath, fs, mainThreadAddons, os, path, themes, useSharedWorkers, useServiceWorker, programOpts.agent);
+            createCssResources .initThemes(appName, workspace, themes, mapped, fs, path);
 
             console.log(`\nThis install holds what dev mode needs. ${chalk.cyan('npm run build-all')} adds the build tools once, then builds dist/development, dist/production and dist/esm.`);
 
