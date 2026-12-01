@@ -78,7 +78,7 @@ export default {
                 "watch-themes"       : "node ./node_modules/neo.mjs/buildScripts/helpers/watchThemes.mjs"
             },
             dependencies: {
-                "neo.mjs": "^14.0.0"
+                "neo.mjs": "^14.1.0"
             },
             devDependencies: {
                 "@fortawesome/fontawesome-free": "^7.3.1",
@@ -95,14 +95,13 @@ export default {
                 "fs-extra"                     : "^11.4.1",
                 "gray-matter"                  : "^4.0.3",
                 "highlight.js"                 : "^11.12.0",
-                "highlightjs-line-numbers.js"  : "^2.9.1",
                 "html-minifier-terser"         : "^7.2.0",
                 "inquirer"                     : "^14.2.3",
                 "jsdoc-api"                    : "^9.3.6",
                 "js-yaml"                      : "^5.4.3",
                 "marked"                       : "^18.1.0",
                 "mermaid"                      : "^12.1.0",
-                "monaco-editor"                : "0.57.0",
+                "monaco-editor"                : "0.58.0",
                 "parse5"                       : "^8.0.1",
                 "postcss"                      : "^8.5.29",
                 "postcss-selector-parser"      : "^7.1.7",
@@ -117,7 +116,6 @@ export default {
             // npm reads overrides only in the root project, so the engine's floors reach the app's own install
             // through this copy alone. check-engine-parity.mjs keeps it equal to the pinned release's.
             overrides: {
-                "dompurify"  : "^3.4.17",
                 "gray-matter": {"js-yaml": "^3.15.2"},
                 "katex"      : "^0.18.2",
                 "lodash-es"  : "^4.18.0"
