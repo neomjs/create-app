@@ -23,7 +23,7 @@
  * caret of the pin in the engine release the scaffold's `neo.mjs` range resolves to.
  * @member {String}
  */
-export const AGENT_SKILLS_RANGE = '^2.19.1';
+export const AGENT_SKILLS_RANGE = '^2.21.1';
 
 /**
  * @summary The environment in which a scaffolded app connects to the Neural Link.
