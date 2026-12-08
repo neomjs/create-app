@@ -12,7 +12,7 @@
         "test"   : "node scripts/test-check-engine-parity.mjs && node scripts/test-agent-layer.mjs && node scripts/test-create-neo-app.mjs && node scripts/test-neo-app.mjs && node scripts/test-copy-examples.mjs && node scripts/check-engine-parity.mjs"
     },
     "bin"         : {
-        "neo-app": "./tasks/neo-app.mjs"
+        "neo-app": "tasks/neo-app.mjs"
     },
     "keywords"    : [
         "neomjs",
