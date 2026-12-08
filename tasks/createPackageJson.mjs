@@ -78,7 +78,7 @@ export default {
                 "watch-themes"       : "node ./node_modules/neo.mjs/buildScripts/helpers/watchThemes.mjs"
             },
             dependencies: {
-                "neo.mjs": "^14.1.0"
+                "neo.mjs": "^14.2.0"
             },
             devDependencies: {
                 "@fortawesome/fontawesome-free": "^7.3.1",
@@ -88,7 +88,7 @@ export default {
                 "autoprefixer"                 : "^10.6.1",
                 "chalk"                        : "^6.0.1",
                 "commander"                    : "^15.0.0",
-                "cssnano"                      : "^9.3.2",
+                "cssnano"                      : "^10.0.0",
                 "envinfo"                      : "^7.21.0",
                 "esbuild"                      : "^0.28.2",
                 "fast-glob"                    : "^3.3.3",
