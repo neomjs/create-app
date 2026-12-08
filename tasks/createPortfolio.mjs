@@ -10,6 +10,7 @@ import path from 'node:path';
 export default function createPortfolio(appName, workspace, appPath) {
     const slug = appName.toLowerCase();
     const files = [
+        ['app.html', path.join(appPath, 'index.html')],
         ['Viewport.mjs', path.join(appPath, 'view/Viewport.mjs')],
         ['profile.mjs', path.join(appPath, 'profile.mjs')],
         ['Viewport.css', path.join(workspace, 'resources/css/src/apps', slug, 'Viewport.css')],

@@ -216,10 +216,10 @@ if (programOpts.info) {
 
             createApp          .init(appName, appPath, fs, os, path);
             createGitignore    .init(workspace, fs, os, path);
-            createIndexHtml    .init(appName, appPath, fs, os, path);
             if (programOpts.template === 'portfolio') {
                 createPortfolio(appName, workspace, appPath);
             } else {
+                createIndexHtml.init(appName, appPath, fs, os, path);
                 createViewport.init(appName, appPath, fs, os, path);
             }
             createMyAppsJson   .init(appName, workspace, fs, os, path);

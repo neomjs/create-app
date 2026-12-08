@@ -15,10 +15,12 @@ This is your workspace. Start with one project that someone can try, then share 
    }]
    ```
 
-   Replace the example URL with your own working demo or source repository. Reload your local preview and try the link. Add more entries as your work grows.
+   Replace the example URL with your own working demo or source repository. Reload your local preview and try the link. Add more entries as your work grows. Set the browser tab title in [the app entry](apps/__APP_PATH__/index.html).
 3. To change the layout or remix the interactive type specimen, edit [the view](apps/__APP_PATH__/view/Viewport.mjs). Its [stylesheet](resources/css/src/apps/__APP_PATH__/Viewport.css) controls typography, color and spacing. After changing CSS, run `npm run build-themes -- -n -e dev` and refresh.
 
 ## Publish from your repository
+
+Run `npm run build-all` once locally to check the production build. Its first run adds the build tools to your package manifest and lockfile. Commit both so GitHub uses the versions you tested.
 
 Create an empty **public** repository named `portfolio` on GitHub. From this workspace, run the following commands, replacing `YOUR-USERNAME` with your GitHub login:
 

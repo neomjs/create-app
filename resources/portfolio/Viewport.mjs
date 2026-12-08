@@ -1,25 +1,20 @@
 import Button       from '../../../node_modules/neo.mjs/src/button/Base.mjs';
+import Component    from '../../../node_modules/neo.mjs/src/component/Base.mjs';
 import BaseViewport from '../../../node_modules/neo.mjs/src/container/Viewport.mjs';
+import StateProvider from '../../../node_modules/neo.mjs/src/state/Provider.mjs';
 import profile      from '../profile.mjs';
 
-// Only allow explicitly supported link schemes in editable profile data.
-const projectLink = url => typeof url === 'string' && /^https?:\/\//i.test(url) ? url : null;
-const projects = Array.isArray(profile.projects) ? profile.projects : [];
-const projectItems = projects.map(project => {
-    let url = projectLink(project.url);
-    return {
-        ntype: 'container', cls: ['portfolio-project'], items: [
-            {ntype: 'container', cls: ['portfolio-project-copy'], items: [
-                {ntype: 'component', tag: 'h3', text: String(project.title || 'Untitled project')},
-                {ntype: 'component', tag: 'p', text: String(project.description || '')},
-                ...(url ? [{ntype: 'component', tag: 'a', text: 'View project ↗', vdom: {href: url}}] : [])
-            ]}
-        ]
-    }
-});
+const scales = ['Small', 'Medium', 'Large'];
+const projects = profile.projects.map(({title, description, url}) => ({
+    tag: 'article', cls: ['portfolio-project'], cn: [
+        {tag: 'h3', text: title},
+        {tag: 'p', text: description},
+        ...(/^https?:\/\//i.test(url || '') ? [{tag: 'a', href: url, text: 'Open project ↗'}] : [])
+    ]
+}));
 
 /**
- * @summary An editable editorial portfolio with a small interactive type study.
+ * @summary A personal portfolio with an editable project list and an interactive type specimen.
  * @class __APP_NAME__.view.Viewport
  * @extends Neo.container.Viewport
  */
@@ -27,68 +22,62 @@ class Viewport extends BaseViewport {
     static config = {
         className    : '__APP_NAME__.view.Viewport',
         cls          : ['portfolio-viewport'],
-        stateProvider: {data: {scale: 1}},
+        layout       : null,
+        stateProvider: {module: StateProvider, data: {scale: 1}},
         items: [{
-            ntype: 'container', cls: ['portfolio-page'], items: [{
-                ntype: 'container', tag: 'header', cls: ['portfolio-header'], items: [
-                    {ntype: 'component', tag: 'span', cls: ['portfolio-brand'], text: String(profile.name)},
-                    {ntype: 'component', tag: 'span', cls: ['portfolio-header-note'], text: 'Portfolio'}
-                ]
-            }, {
-                ntype: 'container', tag: 'main', items: [{
-                    ntype: 'container', cls: ['portfolio-hero'], items: [
-                        {ntype: 'component', tag: 'h1', cls: ['portfolio-title'], text: String(profile.role)},
-                        {ntype: 'container', cls: ['portfolio-hero-bottom'], items: [
-                            {ntype: 'component', tag: 'p', cls: ['portfolio-intro'], text: String(profile.introduction)},
-                            {ntype: 'component', tag: 'span', cls: ['portfolio-mark'], vdom: {'aria-hidden': 'true', text: '✳'}}
-                        ]}
-                    ]
+            module: Component, tag: 'header', cls: ['portfolio-header'],
+            vdom: {cn: [
+                {tag: 'span', cls: ['portfolio-wordmark'], text: profile.name},
+                {tag: 'span', text: 'Personal portfolio'}
+            ]}
+        }, {
+            ntype: 'container', tag: 'main', layout: null, cls: ['portfolio-main'], items: [{
+                ntype: 'container', layout: null, cls: ['portfolio-hero'], items: [{
+                    module: Component, cls: ['portfolio-intro'], vdom: {cn: [
+                        {tag: 'p', cls: ['portfolio-role'], text: profile.role},
+                        {tag: 'h1', text: profile.name},
+                        {tag: 'p', cls: ['portfolio-lede'], text: profile.introduction}
+                    ]}
                 }, {
-                    ntype: 'container', tag: 'section', cls: ['portfolio-section', 'portfolio-about'], items: [
-                        {ntype: 'component', tag: 'p', cls: ['portfolio-section-label'], text: 'Profile'},
-                        {ntype: 'container', cls: ['portfolio-section-content'], items: [
-                            {ntype: 'component', tag: 'h2', text: 'A little about me'},
-                            {ntype: 'component', tag: 'p', cls: ['portfolio-body'], text: String(profile.about)},
-                            ...(typeof profile.email === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(profile.email) ? [
-                                {ntype: 'component', tag: 'a', cls: ['portfolio-link'], text: 'Get in touch ↗', vdom: {href: `mailto:${profile.email}`}}
-                            ] : [])
-                        ]}
-                    ]
-                }, {
-                    ntype: 'container', tag: 'section', cls: ['portfolio-section', 'portfolio-work'], items: [
-                        {ntype: 'component', tag: 'p', cls: ['portfolio-section-label'], text: 'Projects'},
-                        {ntype: 'container', cls: ['portfolio-section-content'], items: [
-                            {ntype: 'component', tag: 'h2', text: 'Selected work'},
-                            ...(projectItems.length ? projectItems : [{ntype: 'component', tag: 'p', cls: ['portfolio-empty'], text: 'Your projects will find a home here. Add the first one in profile.mjs.'}])
-                        ]}
-                    ]
-                }, {
-                    ntype: 'container', tag: 'section', cls: ['portfolio-section', 'portfolio-study'], items: [
-                        {ntype: 'component', tag: 'p', cls: ['portfolio-section-label'], text: 'Starter piece'},
-                        {ntype: 'container', cls: ['portfolio-section-content'], items: [
-                            {ntype: 'component', tag: 'h2', text: 'A study in scale'},
-                            {ntype: 'component', tag: 'p', cls: ['portfolio-body'], text: 'A small interactive type specimen to explore, edit, or replace with something of your own.'},
-                            {ntype: 'container', cls: ['portfolio-specimen'], items: [
-                                {ntype: 'component', tag: 'p', cls: ['portfolio-specimen-type'], bind: {cls: data => ['portfolio-specimen-type', `portfolio-scale-${data.scale}`]}, text: 'Make space\nfor ideas.'},
-                                {module: Button, cls: ['portfolio-scale-button'], text: 'Change type size', handler: 'up.onChangeScale'},
-                                {ntype: 'component', tag: 'p', cls: ['portfolio-scale-caption'], bind: {text: data => ['Small', 'Medium', 'Large'][data.scale] + ' scale'}, text: 'Medium scale'}
-                            ]}
-                        ]}
-                    ]
+                    ntype: 'container', tag: 'section', layout: null, cls: ['portfolio-specimen'], items: [{
+                        module: Component, tag: 'h2', cls: ['portfolio-specimen-title'], text: 'Type specimen'
+                    }, {
+                        module: Component, tag: 'p', text: 'Aa',
+                        bind: {cls: data => ['portfolio-specimen-type', 'portfolio-scale-' + data.scale]}
+                    }, {
+                        ntype: 'container', layout: null, cls: ['portfolio-controls'], items: [
+                            {module: Button, text: 'Change type size', handler: 'up.onChangeScale'},
+                            {module: Component, tag: 'span', role: 'status', cls: ['portfolio-scale-caption'],
+                                bind: {text: data => scales[data.scale] + ' scale'}}
+                        ]
+                    }]
                 }]
             }, {
-                ntype: 'container', tag: 'footer', cls: ['portfolio-footer'], items: [
-                    {ntype: 'component', tag: 'span', text: String(profile.name)},
-                    {ntype: 'component', tag: 'a', vdom: {href: 'https://neomjs.com/'}, text: 'Built with Neo.mjs'}
-                ]
+                module: Component, tag: 'section', cls: ['portfolio-work'], vdom: {cn: [
+                    {tag: 'h2', text: 'Selected work'},
+                    {cls: ['portfolio-projects'], cn: projects.length ? projects : [
+                        {tag: 'p', cls: ['portfolio-empty'], text: 'Add your first project in profile.mjs.'}
+                    ]}
+                ]}
+            }, {
+                module: Component, tag: 'section', cls: ['portfolio-about'], vdom: {cn: [
+                    {tag: 'h2', text: 'About'},
+                    {cn: [
+                        {tag: 'p', text: profile.about},
+                        ...(profile.email ? [{tag: 'a', href: 'mailto:' + profile.email, text: 'Get in touch ↗'}] : [])
+                    ]}
+                ]}
             }]
+        }, {
+            module: Component, tag: 'footer', cls: ['portfolio-footer'],
+            vdom: {cn: [{tag: 'span', text: profile.name}, {tag: 'a', href: 'https://neomjs.com/', text: 'Built with Neo.mjs'}]}
         }]
     }
 
-    /** @summary Changes the type specimen and its caption together. */
+    /** @summary Cycles the size and accessible caption of the type specimen. */
     onChangeScale() {
         const state = this.getStateProvider();
-        state.setData({scale: (state.getData('scale') + 1) % 3})
+        state.setData('scale', (state.getData('scale') + 1) % scales.length)
     }
 }
 
