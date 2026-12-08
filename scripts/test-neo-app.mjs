@@ -124,6 +124,7 @@ try {
         assert.deepEqual(Object.keys(scripts).filter(name => /^test(-|$)/.test(name)), [], 'a workspace carries no engine test command');
         assert.equal(await openedRoute(path.join(root, 'plain')), 'apps/myapp/', 'server-start opens the app the generator wrote');
         assert.equal(exists('plain', 'src/index.js'), false, 'no webpack entry is written');
+        assert.ok(exists('plain', 'apps/myapp/view/Viewport.mjs'), 'without a template, the workspace keeps the existing app view');
 
         for (const file of ['src/MicroLoader.mjs', 'src/main/addon/README.md']) {
             assert.ok(exists('plain', file), `${file} is still written`)
@@ -132,6 +133,34 @@ try {
         for (const folder of ['docs', 'dist/development/docs', 'dist/production/docs']) {
             assert.equal(exists('plain', folder), false, `without --docs there is no ${folder}`)
         }
+    }
+
+    // ── The portfolio template is selected through the real CLI and writes its core app files ────────────────────
+    {
+        const workspace = 'portfolio';
+        const result = attempt(workspace, '--template', 'portfolio', '-n', 'StudioPortfolio', '-w', path.join(root, workspace));
+
+        assert.equal(result.status, 0, result.stderr);
+
+        for (const file of [
+            'apps/studioportfolio/view/Viewport.mjs',
+            'apps/studioportfolio/profile.mjs',
+            'resources/css/src/apps/studioportfolio/Viewport.css',
+            'README.md',
+            '.github/workflows/pages.yml'
+        ]) {
+            assert.ok(exists(workspace, file), `portfolio CLI output includes ${file}`)
+        }
+
+        assert.match(fs.readFileSync(path.join(root, workspace, 'index.html'), 'utf8'), /href="\.\/apps\/studioportfolio\/"/);
+        const readme = path.join(root, workspace, 'README.md');
+        fs.writeFileSync(readme, 'My existing portfolio');
+        assert.notEqual(attempt(workspace, '--template', 'portfolio').status, 0);
+        assert.equal(fs.readFileSync(readme, 'utf8'), 'My existing portfolio');
+
+        const rejected = attempt('unknown-template', '--template', 'not-a-template');
+
+        assert.notEqual(rejected.status, 0, 'an unknown template is rejected by the CLI');
     }
 
     // ── -m merges into the defaults, never writes a string: #86 ───────────────────────────────────────────────────

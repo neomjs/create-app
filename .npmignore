@@ -4,6 +4,7 @@
 .github/RELEASE_NOTES
 .github/.sync-metadata.json
 scripts
+docs/portfolio-preview.jpg
 # A package of its own (the `npm create neo-app` forwarder), published from its folder.
 create-neo-app
 

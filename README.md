@@ -36,6 +36,17 @@ Please take a couple of minutes to read this <a href="https://github.com/neomjs/
 12. <a href="#kudos">Kudos</a>
 
 ## Quick Overview
+### Start a portfolio
+
+Run `npx neo-app@latest --template portfolio` in the parent directory where you want your new `portfolio/` workspace.
+The starter opens a local preview and gives you an editable profile, a project list, and a type specimen to remix.
+Its README walks you through publishing the site from your own public repository with GitHub Pages.
+Use `-w <folder>` and `-n <AppName>` to choose another folder or app name, or `-s false` to skip starting the server.
+
+![The generated portfolio with an editable introduction, type specimen and room for selected work](docs/portfolio-preview.jpg)
+
+### Start the standard app
+
 > npx neo-app
 
 Running the script will prompt 3 questions:
