@@ -43,6 +43,8 @@ The starter opens a local preview and gives you an editable profile, a project l
 Its README walks you through publishing the site from your own public repository with GitHub Pages.
 Use `-w <folder>` and `-n <AppName>` to choose another folder or app name, or `-s false` to skip starting the server.
 
+![The generated portfolio with an editable introduction, type specimen and room for selected work](docs/portfolio-preview.jpg)
+
 ### Start the standard app
 
 > npx neo-app

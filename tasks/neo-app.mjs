@@ -206,7 +206,7 @@ if (programOpts.info) {
                 .filter((name, index, list) => list.indexOf(name) === index),
             useSharedWorkers = programOpts.useSharedWorkers || answers.useSharedWorkers,
             useServiceWorker = programOpts.useServiceWorker || 'no',
-            workspace        = programOpts.workspace        || answers['workspace'],
+            workspace        = path.resolve(cwd, programOpts.workspace || answers['workspace']),
             appPath          = path.join(workspace, '/apps/', appName.toLowerCase(), '/');
 
         fs.mkdirp(appPath, async err => {
@@ -227,7 +227,7 @@ if (programOpts.info) {
             createCssResources .init(appName, workspace, fs, os, path);
             createServerScript .init(appName, workspace, fs, os, path);
             createServiceWorker.init(appName, workspace, fs, os, path);
-            createSrcFolder    .init(path.join(cwd, workspace), fs, os, path, __dirname);
+            createSrcFolder    .init(workspace, fs, os, path, __dirname);
 
             if (programOpts.agent) {
                 createAgentLayer.writeClaudeMd(workspace, fs, path);
@@ -252,7 +252,7 @@ if (programOpts.info) {
 
             // Dev mode reads only the development themes; the dist environments wait for `npm run build-all`
             spawnSync('node', ['./node_modules/neo.mjs/buildScripts/build/themes.mjs', '-e', 'dev', '-n'], {
-                cwd  : path.join(cwd, workspace),
+                cwd  : workspace,
                 env  : process.env,
                 stdio: 'inherit'
             });
@@ -284,7 +284,7 @@ if (programOpts.info) {
 
             if (choice === 'all') {
                 // Every mapped class, the engine's default themes first, so the app still boots in its default theme
-                const {themes: defaults} = (await import(pathToFileURL(path.join(cwd, workspace, 'node_modules/neo.mjs/src/DefaultConfig.mjs')).href)).default;
+                const {themes: defaults} = (await import(pathToFileURL(path.join(workspace, 'node_modules/neo.mjs/src/DefaultConfig.mjs')).href)).default;
 
                 themes = [...defaults.filter(theme => mapped[theme]), ...Object.keys(mapped).filter(theme => !defaults.includes(theme)).sort()]
             }

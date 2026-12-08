@@ -138,7 +138,7 @@ try {
     // ── The portfolio template is selected through the real CLI and writes its core app files ────────────────────
     {
         const workspace = 'portfolio';
-        const result = attempt(workspace, '--template', 'portfolio', '-n', 'StudioPortfolio');
+        const result = attempt(workspace, '--template', 'portfolio', '-n', 'StudioPortfolio', '-w', path.join(root, workspace));
 
         assert.equal(result.status, 0, result.stderr);
 
@@ -151,6 +151,12 @@ try {
         ]) {
             assert.ok(exists(workspace, file), `portfolio CLI output includes ${file}`)
         }
+
+        assert.match(fs.readFileSync(path.join(root, workspace, 'index.html'), 'utf8'), /href="\.\/apps\/studioportfolio\/"/);
+        const readme = path.join(root, workspace, 'README.md');
+        fs.writeFileSync(readme, 'My existing portfolio');
+        assert.notEqual(attempt(workspace, '--template', 'portfolio').status, 0);
+        assert.equal(fs.readFileSync(readme, 'utf8'), 'My existing portfolio');
 
         const rejected = attempt('unknown-template', '--template', 'not-a-template');
 
