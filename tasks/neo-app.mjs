@@ -11,6 +11,7 @@ import createIndexHtml                         from './createIndexHtml.mjs';
 import createMyAppsJson                        from './createMyAppsJson.mjs';
 import createNeoConfigJson                     from './createNeoConfigJson.mjs';
 import createPackageJson                       from './createPackageJson.mjs';
+import createPortfolio                         from './createPortfolio.mjs';
 import createCssResources                      from './createCssResources.mjs';
 import createServerScript                      from './createServerScript.mjs';
 import createSrcFolder                         from './createSrcFolder.mjs';
@@ -63,6 +64,7 @@ program
     .addOption(new Option('-u, --useSharedWorkers <name>',  'use SharedWorkers').choices(['yes', 'no']).argParser(sanitizeInput))
     .addOption(new Option('-v, --useServiceWorker <value>', 'use ServiceWorker').choices(['yes', 'no']).argParser(sanitizeInput))
     .option('-w, --workspace <name>',                       'name of the project root folder', sanitizeInput)
+    .addOption(new Option('--template <starter>', 'generate a starter instead of the default app').choices(['portfolio']))
     .option('--docs',                                       'copy the engine\'s docs app into the workspace; it shows nothing until `npm run generate-docs-json`')
     .option('--no-agent',                                   'skip the coding-agent layer (AGENTS.md, CLAUDE.md, the app skills, the Neural Link in development)')
     .option('--agent-only',                                 'add the coding-agent layer to the existing workspace named by -w, then exit')
@@ -83,6 +85,23 @@ program
 const
     programOpts = program.opts(),
     useMemory   = resolveUseMemory(programOpts.memory);
+
+if (programOpts.template === 'portfolio' && !programOpts.info) {
+    if (programOpts.agentOnly) program.error('--template creates a new workspace; --agent-only updates an existing one.');
+    programOpts.workspace        ??= 'portfolio';
+    programOpts.appName          ??= 'Portfolio';
+    programOpts.useSharedWorkers ??= 'no';
+    programOpts.themes           ??= 'neo-theme-neo-light';
+
+    if (!/^[A-Za-z][A-Za-z0-9]*$/.test(programOpts.appName)) {
+        program.error('Choose an app name containing letters and digits, starting with a letter (for example MyPortfolio).');
+    }
+
+    if (fs.existsSync(programOpts.workspace) && (!fs.statSync(programOpts.workspace).isDirectory() ||
+        fs.readdirSync(programOpts.workspace).some(name => !['.git', 'node_modules'].includes(name)))) {
+        program.error('Choose an empty workspace folder for the portfolio starter.');
+    }
+}
 
 if (programOpts.info) {
     console.log(chalk.bold('\nEnvironment Info:'));
@@ -198,7 +217,11 @@ if (programOpts.info) {
             createApp          .init(appName, appPath, fs, os, path);
             createGitignore    .init(workspace, fs, os, path);
             createIndexHtml    .init(appName, appPath, fs, os, path);
-            createViewport     .init(appName, appPath, fs, os, path);
+            if (programOpts.template === 'portfolio') {
+                createPortfolio(appName, workspace, appPath);
+            } else {
+                createViewport.init(appName, appPath, fs, os, path);
+            }
             createMyAppsJson   .init(appName, workspace, fs, os, path);
             createPackageJson  .init(appName, workspace, fs, os, path, programOpts.agent);
             createCssResources .init(appName, workspace, fs, os, path);
