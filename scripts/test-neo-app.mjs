@@ -583,6 +583,48 @@ try {
             assert.ok(exists('withdocs', `dist/${environment}/docs/resources/logo.svg`), `--docs copies the resources into dist/${environment}`)
         }
     }
+
+    // ── Fail fast on npm install or theme build errors ──────────────────────────────────────────────────────────────
+    {
+        const failBin = path.join(root, 'fail-bin');
+        write(path.join(failBin, 'npm'), '#!/bin/sh\nexit 7\n');
+        fs.chmodSync(path.join(failBin, 'npm'), 0o755);
+
+        // AC-1 (standard scaffold): failing npm install aborts immediately without falling through to theme-map.json
+        const failInstall = spawnSync(process.execPath, [
+            generator, '-w', 'fail-npm', '-n', 'MyApp', '-t', 'neo-theme-dark', '-u', 'no', '-s', 'false', '--no-agent'
+        ], {cwd: root, encoding: 'utf-8', env: {...process.env, PATH: failBin + path.delimiter + process.env.PATH}});
+
+        assert.equal(failInstall.status, 7, 'standard scaffold exits with npm install failure status');
+        assert.match(failInstall.stderr, /npm install failed \(exit 7\)/, 'stderr names the failed npm install step');
+        assert.doesNotMatch(failInstall.stderr, /theme-map\.json/, 'stderr does not show the misleading theme-map.json diagnostic');
+
+        // AC-1 (--agent-only): failing npm install aborts immediately without printing success summary
+        const agentWorkspace = path.join(root, 'fail-agent-only');
+        write(path.join(agentWorkspace, 'package.json'), JSON.stringify({name: 'existing', dependencies: {'neo.mjs': '14.2.0'}}));
+        const failAgentOnly = spawnSync(process.execPath, [
+            generator, '--agent-only', '-w', agentWorkspace
+        ], {cwd: root, encoding: 'utf-8', env: {...process.env, PATH: failBin + path.delimiter + process.env.PATH}});
+
+        assert.equal(failAgentOnly.status, 7, '--agent-only exits with npm install failure status');
+        assert.match(failAgentOnly.stderr, /npm install failed \(exit 7\)/, '--agent-only stderr names npm install failure');
+        assert.doesNotMatch(failAgentOnly.stdout, /Added the coding-agent layer/, '--agent-only does not print misleading success summary');
+
+        // AC-2 (theme build): failing themes.mjs aborts immediately with a theme-build diagnostic
+        const failThemeWs = 'fail-theme';
+        const engine = path.join(root, failThemeWs, 'node_modules/neo.mjs');
+        write(path.join(engine, 'buildScripts/build/themes.mjs'), 'process.exit(3);\n');
+        write(path.join(engine, 'src/DefaultConfig.mjs'), "export default {themes: ['neo-theme-dark']};\n");
+        writeEngineFileServer(path.join(root, failThemeWs));
+
+        const failTheme = spawnSync(process.execPath, [
+            generator, '-w', failThemeWs, '-n', 'MyApp', '-t', 'neo-theme-dark', '-u', 'no', '-s', 'false', '--no-agent'
+        ], {cwd: root, encoding: 'utf-8', env: {...process.env, PATH: bin + path.delimiter + process.env.PATH}});
+
+        assert.equal(failTheme.status, 3, 'standard scaffold exits with theme build failure status');
+        assert.match(failTheme.stderr, /theme build failed \(exit 3\)/, 'stderr names the failed theme build step');
+        assert.doesNotMatch(failTheme.stderr, /theme-map\.json/, 'stderr does not fall through to theme-map.json diagnostic');
+    }
 } finally {
     fs.rmSync(root, {recursive: true, force: true})
 }
