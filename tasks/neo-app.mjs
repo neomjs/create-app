@@ -41,6 +41,17 @@ const
         const names = value.split(',').map(name => sanitizeInput(name)).filter(Boolean);
         return [...(previous ?? []), ...names];
     },
+    assertStepOk  = (result, stepLabel, workspace) => {
+        if (result.error || result.status !== 0) {
+            const detail = result.error
+                ? result.error.message
+                : result.signal
+                    ? `signal ${result.signal}`
+                    : `exit ${result.status}`;
+            console.error(chalk.red(`neo-app: ${stepLabel} failed (${detail}) in ${workspace}`));
+            process.exit(result.status || 1);
+        }
+    },
     // Only the prefix every theme class carries: which classes exist is the installed engine's to say, once its
     // theme build has mapped them
     parseTheme = value => {
@@ -134,7 +145,11 @@ if (programOpts.info) {
 
     const changed = createAgentLayer.addToWorkspace(workspace, fs, os, path, {appName: programOpts.appName, useMemory});
 
-    spawnSync(npmCmd, ['i'], {encoding: 'utf-8', env: process.env, cwd: workspace, shell: true, stdio: 'inherit'});
+    assertStepOk(
+        spawnSync(npmCmd, ['i'], {encoding: 'utf-8', env: process.env, cwd: workspace, shell: true, stdio: 'inherit'}),
+        'npm install',
+        workspace
+    );
 
     if (createAgentLayer.generateAgentsMd(workspace, fs, path, spawnSync, npxCmd, {useMemory})) {
         changed.push('AGENTS.md');
@@ -244,18 +259,22 @@ if (programOpts.info) {
             const cpOpts = { encoding: 'utf-8', env: process.env, cwd: workspace, shell: true, stdio: 'inherit' };
 
             // npm install — its `prepare` links the app skills when the agent layer is on
-            spawnSync(npmCmd, ['i'], cpOpts);
+            assertStepOk(spawnSync(npmCmd, ['i'], cpOpts), 'npm install', workspace);
 
             programOpts.agent && createAgentLayer.generateAgentsMd(workspace, fs, path, spawnSync, npxCmd, {useMemory});
 
             programOpts.docs && copyDocsApp.init(fs, os, path, workspace);
 
             // Dev mode reads only the development themes; the dist environments wait for `npm run build-all`
-            spawnSync('node', ['./node_modules/neo.mjs/buildScripts/build/themes.mjs', '-e', 'dev', '-n'], {
-                cwd  : workspace,
-                env  : process.env,
-                stdio: 'inherit'
-            });
+            assertStepOk(
+                spawnSync('node', ['./node_modules/neo.mjs/buildScripts/build/themes.mjs', '-e', 'dev', '-n'], {
+                    cwd  : workspace,
+                    env  : process.env,
+                    stdio: 'inherit'
+                }),
+                'theme build',
+                workspace
+            );
 
             // The build maps each theme class to its folders: the first point where the installed engine names its themes
             const themeMap        = path.join(workspace, 'resources/theme-map.json'),
