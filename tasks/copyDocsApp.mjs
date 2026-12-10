@@ -16,6 +16,24 @@ export default {
         fs.mkdirpSync(docsProdPath);
         fs.copySync(path.join(workspace, 'node_modules/neo.mjs/docs/resources'), docsProdPath);
 
+        // copy Highlight.js stylesheets and license for the source viewer
+        const engineLibPath = path.join(workspace, 'node_modules/neo.mjs/resources/lib');
+        if (fs.existsSync(engineLibPath)) {
+            const workspaceLibPath = path.join(workspace, 'resources/lib');
+            fs.mkdirpSync(workspaceLibPath);
+            for (const file of [
+                'highlightjs-LICENSE',
+                'highlightjs-custom-dark-theme.css',
+                'highlightjs-custom-github-theme.css',
+                'highlightjs-line-numbers.css'
+            ]) {
+                const srcFile = path.join(engineLibPath, file);
+                if (fs.existsSync(srcFile)) {
+                    fs.copySync(srcFile, path.join(workspaceLibPath, file));
+                }
+            }
+        }
+
         let configPath = path.join(docsPath, 'neo-config.json'),
             configData  = fs.readFileSync(configPath);
 
