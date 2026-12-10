@@ -69,6 +69,10 @@ const
         write(path.join(engine, 'docs/examples.json'),            '[]');
         write(path.join(engine, 'docs/neo-config.json'),          '{}');
         write(path.join(engine, 'docs/resources/logo.svg'),       '<svg/>');
+        write(path.join(engine, 'resources/lib/highlightjs-LICENSE'),                 'MIT');
+        write(path.join(engine, 'resources/lib/highlightjs-custom-dark-theme.css'),   '');
+        write(path.join(engine, 'resources/lib/highlightjs-custom-github-theme.css'), '');
+        write(path.join(engine, 'resources/lib/highlightjs-line-numbers.css'),        '');
         writeEngineFileServer(path.join(root, workspace));
 
         return spawnSync(process.execPath, [
@@ -130,7 +134,7 @@ try {
             assert.ok(exists('plain', file), `${file} is still written`)
         }
 
-        for (const folder of ['docs', 'dist/development/docs', 'dist/production/docs']) {
+        for (const folder of ['docs', 'dist/development/docs', 'dist/production/docs', 'resources/lib']) {
             assert.equal(exists('plain', folder), false, `without --docs there is no ${folder}`)
         }
     }
@@ -581,6 +585,15 @@ try {
 
         for (const environment of ['development', 'production']) {
             assert.ok(exists('withdocs', `dist/${environment}/docs/resources/logo.svg`), `--docs copies the resources into dist/${environment}`)
+        }
+
+        for (const asset of [
+            'highlightjs-LICENSE',
+            'highlightjs-custom-dark-theme.css',
+            'highlightjs-custom-github-theme.css',
+            'highlightjs-line-numbers.css'
+        ]) {
+            assert.ok(exists('withdocs', 'resources/lib', asset), `--docs copies ${asset} into workspace resources/lib`)
         }
     }
 
