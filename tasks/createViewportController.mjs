@@ -30,6 +30,8 @@ export default {
             "export default Neo.setupClass(ViewportController);"
         ].join(os.EOL);
 
-        fs.writeFileSync(file, controllerContent);
+        if (!fs.existsSync(file)) {
+            fs.writeFileSync(file, controllerContent);
+        }
     }
 };

@@ -251,7 +251,14 @@ if (programOpts.info) {
             process.exit(1);
         }
 
-        const existingWorkspace = fs.existsSync(path.join(workspace, 'package.json'));
+        const packageJsonPath   = path.join(workspace, 'package.json'),
+              existingWorkspace = fs.existsSync(packageJsonPath),
+              existingPkg       = existingWorkspace ? requireJson(packageJsonPath) : null,
+              workspaceHasAgent = Boolean(
+                  existingPkg?.devDependencies?.['neo-agent-skills'] ||
+                  existingPkg?.dependencies?.['neo-agent-skills']
+              ),
+              useAgent          = existingWorkspace ? (programOpts.agent && workspaceHasAgent) : programOpts.agent;
 
         fs.mkdirp(appPath, async err => {
             if (err) {
@@ -280,11 +287,9 @@ if (programOpts.info) {
             if (!existingWorkspace || !fs.existsSync(path.join(workspace, 'ServiceWorker.mjs'))) {
                 createServiceWorker.init(appName, workspace, fs, os, path);
             }
-            if (!existingWorkspace || !fs.existsSync(path.join(workspace, 'src/MicroLoader.mjs'))) {
-                createSrcFolder.init(workspace, fs, os, path, __dirname);
-            }
+            createSrcFolder.init(workspace, fs, os, path, __dirname);
 
-            if (programOpts.agent) {
+            if (useAgent) {
                 createAgentLayer.writeClaudeMd(workspace, fs, path);
                 createAgentLayer.writeMcpConfigs(workspace, fs, path, {appName, useMemory});
             }
@@ -304,7 +309,7 @@ if (programOpts.info) {
             // npm install — its `prepare` links the app skills when the agent layer is on
             assertStepOk(spawnSync(npmCmd, ['i'], cpOpts), 'npm install', workspace);
 
-            programOpts.agent && createAgentLayer.generateAgentsMd(workspace, fs, path, spawnSync, npxCmd, {useMemory});
+            useAgent && createAgentLayer.generateAgentsMd(workspace, fs, path, spawnSync, npxCmd, {useMemory});
 
             programOpts.docs && copyDocsApp.init(fs, os, path, workspace);
 
@@ -351,7 +356,7 @@ if (programOpts.info) {
                 themes = [...defaults.filter(theme => mapped[theme]), ...Object.keys(mapped).filter(theme => !defaults.includes(theme)).sort()]
             }
 
-            createNeoConfigJson.init(appName, appPath, fs, mainThreadAddons, os, path, themes, useSharedWorkers, useServiceWorker, programOpts.agent);
+            createNeoConfigJson.init(appName, appPath, fs, mainThreadAddons, os, path, themes, useSharedWorkers, useServiceWorker, useAgent);
             createCssResources .initThemes(appName, workspace, themes, mapped, fs, path);
 
             console.log(`\nThis install holds what dev mode needs. ${chalk.cyan('npm run build-all')} adds the build tools once, then builds dist/development, dist/production and dist/esm.`);

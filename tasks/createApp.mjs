@@ -9,6 +9,10 @@ export default {
             "});"
         ].join(os.EOL);
 
-        fs.writeFileSync(path.join(folder, 'app.mjs'), appContent);
+        const file = path.join(folder, 'app.mjs');
+
+        if (!fs.existsSync(file)) {
+            fs.writeFileSync(file, appContent);
+        }
     }
 };

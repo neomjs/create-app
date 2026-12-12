@@ -4,10 +4,14 @@ export default {
             fs.mkdirpSync(path.join(folder, 'src/main/addon'));
         }
 
-        fs.copySync(
-            path.join(__dirname, '../resources/MicroLoader.mjs'),
-            path.join(folder, 'src/MicroLoader.mjs')
-        );
+        const loaderFile = path.join(folder, 'src/MicroLoader.mjs');
+
+        if (!fs.existsSync(loaderFile)) {
+            fs.copySync(
+                path.join(__dirname, '../resources/MicroLoader.mjs'),
+                loaderFile
+            );
+        }
 
         const readmeContent = [
             "# Drop custom main thread addons into this folder",
@@ -18,6 +22,10 @@ export default {
             '"mainThreadAddons": ["DragDrop", "Stylesheet", "WS/MyAddon"]'
         ].join(os.EOL);
 
-        fs.writeFileSync(path.join(folder, 'src/main/addon/README.md'), readmeContent);
+        const readmeFile = path.join(folder, 'src/main/addon/README.md');
+
+        if (!fs.existsSync(readmeFile)) {
+            fs.writeFileSync(readmeFile, readmeContent);
+        }
     }
 };
