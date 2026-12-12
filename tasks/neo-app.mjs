@@ -19,7 +19,6 @@ import createServiceWorker                     from './createServiceWorker.mjs';
 import createViewport                          from './createViewport.mjs';
 import envinfo                                 from 'envinfo';
 import fs                                      from 'fs-extra';
-import inquirer                                from 'inquirer';
 import os                                      from 'os';
 import path                                    from 'path';
 import {fileURLToPath, pathToFileURL}          from 'url';
@@ -194,6 +193,20 @@ if (programOpts.info) {
         });
     }
 
+    // The theme choices come from the installed engine, but an unattended run needs the flag before writing.
+    const missing = questions.map(question => question.name);
+
+    if (!programOpts.themes) {
+        missing.push('themes');
+    }
+
+    if (missing.length && !process.stdin.isTTY) {
+        const flags = program.options.filter(option => missing.includes(option.attributeName())).map(option => option.flags);
+
+        program.error(`neo-app: non-interactive input requires ${flags.join(', ')}.\n` +
+            'Example: npx neo-app -w workspace -n MyApp -t all -u no -s false');
+    }
+
     const handleError = e => {
         console.error('ERROR! An error was encountered while executing');
         console.error(e);
@@ -215,7 +228,10 @@ if (programOpts.info) {
     process.on('SIGINT', handleExit);
     process.on('uncaughtException', handleError);
 
-    inquirer.prompt(questions).then(answers => {
+    const inquirer = missing.length ? (await import('inquirer')).default : null,
+          initial  = questions.length ? inquirer.prompt(questions) : Promise.resolve({});
+
+    initial.then(answers => {
         let appName          = programOpts.appName          || answers['appName'],
             mainThreadAddons = [...['DragDrop', 'Navigator', 'Stylesheet'], ...(programOpts.mainThreadAddons ?? [])]
                 .filter((name, index, list) => list.indexOf(name) === index),
