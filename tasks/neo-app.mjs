@@ -241,13 +241,27 @@ if (programOpts.info) {
             workspace        = path.resolve(cwd, programOpts.workspace || answers['workspace']),
             appPath          = path.join(workspace, '/apps/', appName.toLowerCase(), '/');
 
+        const existingAppConfig = path.join(appPath, 'neo-config.json');
+
+        if (fs.existsSync(existingAppConfig)) {
+            const displayAppPath = path.relative(cwd, appPath) || appPath;
+            console.error(chalk.red(
+                `neo-app: ${displayAppPath} already exists. Choose another app name (-n <name>) to add a new app without overwriting it.`
+            ));
+            process.exit(1);
+        }
+
+        const existingWorkspace = fs.existsSync(path.join(workspace, 'package.json'));
+
         fs.mkdirp(appPath, async err => {
             if (err) {
                 throw err;
             }
 
-            createApp          .init(appName, appPath, fs, os, path);
-            createGitignore    .init(workspace, fs, os, path);
+            createApp.init(appName, appPath, fs, os, path);
+            if (!existingWorkspace || !fs.existsSync(path.join(workspace, '.gitignore'))) {
+                createGitignore.init(workspace, fs, os, path);
+            }
             if (programOpts.template === 'portfolio') {
                 createPortfolio(appName, workspace, appPath);
             } else {
@@ -255,12 +269,20 @@ if (programOpts.info) {
                 createViewport.init(appName, appPath, fs, os, path);
                 createViewportController.init(appName, appPath, fs, os, path);
             }
-            createMyAppsJson   .init(appName, workspace, fs, os, path);
-            createPackageJson  .init(appName, workspace, fs, os, path, programOpts.agent);
-            createCssResources .init(appName, workspace, fs, os, path);
-            createServerScript .init(appName, workspace, fs, os, path);
-            createServiceWorker.init(appName, workspace, fs, os, path);
-            createSrcFolder    .init(workspace, fs, os, path, __dirname);
+            createMyAppsJson.init(appName, workspace, fs, os, path);
+            if (!existingWorkspace) {
+                createPackageJson.init(appName, workspace, fs, os, path, programOpts.agent);
+            }
+            createCssResources.init(appName, workspace, fs, os, path);
+            if (!existingWorkspace || !fs.existsSync(path.join(workspace, 'buildScripts/server.mjs'))) {
+                createServerScript.init(appName, workspace, fs, os, path);
+            }
+            if (!existingWorkspace || !fs.existsSync(path.join(workspace, 'ServiceWorker.mjs'))) {
+                createServiceWorker.init(appName, workspace, fs, os, path);
+            }
+            if (!existingWorkspace || !fs.existsSync(path.join(workspace, 'src/MicroLoader.mjs'))) {
+                createSrcFolder.init(workspace, fs, os, path, __dirname);
+            }
 
             if (programOpts.agent) {
                 createAgentLayer.writeClaudeMd(workspace, fs, path);
@@ -268,10 +290,13 @@ if (programOpts.info) {
             }
 
             for (const script of ['addBuildTools.mjs', 'copyExamples.mjs']) {
-                fs.copySync(
-                    path.join(__dirname, '../resources', script),
-                    path.join(workspace, 'buildScripts', script)
-                );
+                const target = path.join(workspace, 'buildScripts', script);
+                if (!existingWorkspace || !fs.existsSync(target)) {
+                    fs.copySync(
+                        path.join(__dirname, '../resources', script),
+                        target
+                    );
+                }
             }
 
             const cpOpts = { encoding: 'utf-8', env: process.env, cwd: workspace, shell: true, stdio: 'inherit' };

@@ -178,7 +178,7 @@ You can run each script via
 *   `build-all-questions`: same as build all, but you can choose what to build using the inquirer interface.
 *   `build-themes`: builds the themes for dev and / or prod and lets you choose if want to use CSS variables.
 *   `build-threads`: builds main, data & vdom (or any combinations) for dev and / or prod.
-*   `create-app`: add an additional app to your project. You can also trigger npx neo-app multiple times.
+*   `create-app`: add an additional app to your project. You can also run `npx neo-app` again in an existing workspace with a new app name — it adds the new app while keeping `package.json`, `buildScripts/server.mjs` (which continues opening the first app), and other existing workspace files intact, and refuses to overwrite an app that already has `neo-config.json`.
 *   `create-theme` copies an existing theme into `resources/css` under a new name. Run `npm run create-theme -- -n theme-acme -b theme-neo --noquestions` to copy the paired Neo theme. Add `neo-theme-acme-light` and `neo-theme-acme-dark` to the app’s `neo-config.json` to use both schemes. The first run installs the build tools.
 *   `generate-docs-json`: writes the data the docs app of a `--docs` workspace reads. Run it once before that app shows anything, and again when you change your app code (e.g. adding new files).
 *   `bundle-browser-deps`: builds the browser bundles the engine loads from `node_modules/neo.mjs/dist/`. The npm package ships none of them. `npm install` builds the two the engine imports at startup (`parse5`, `marked`); run this script for the ones loaded on demand (Mermaid, Monaco, highlight.js).

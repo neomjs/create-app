@@ -176,7 +176,8 @@ try {
 
         const edited = logic.replace('extends Component {', 'extends Component {\n    activate() {}');
         fs.writeFileSync(controller, edited);
-        run('plain');
+        const repeat = attempt('plain');
+        assert.equal(repeat.status, 1, 'a repeated scaffold for a finished app exits 1');
         assert.equal(fs.readFileSync(controller, 'utf8'), edited, 'a repeated scaffold keeps user controller code');
 
         for (const file of ['src/MicroLoader.mjs', 'src/main/addon/README.md']) {
@@ -695,6 +696,112 @@ try {
         assert.equal(failTheme.status, 3, 'standard scaffold exits with theme build failure status');
         assert.match(failTheme.stderr, /theme build failed \(exit 3\)/, 'stderr names the failed theme build step');
         assert.doesNotMatch(failTheme.stderr, /theme-map\.json/, 'stderr does not fall through to theme-map.json diagnostic');
+    }
+
+    // ── Second-run safety in an existing workspace (#109) ───────────────────────────────────────────────────────────
+    {
+        const snapshotFiles = dir => {
+            const out = new Map();
+            const walk = current => {
+                for (const entry of fs.readdirSync(current, {withFileTypes: true})) {
+                    if (entry.name === 'node_modules') continue;
+                    const full = path.join(current, entry.name);
+                    if (entry.isDirectory()) {
+                        walk(full);
+                    } else {
+                        out.set(path.relative(dir, full), fs.readFileSync(full));
+                    }
+                }
+            };
+            walk(dir);
+            return out;
+        };
+
+        const wsName = 'repeat-guard',
+              wsDir  = path.join(root, wsName);
+
+        // Seed stub engine in the workspace so fake npm succeeds and theme build completes
+        const stubEngine = path.join(wsDir, 'node_modules/neo.mjs');
+        write(path.join(stubEngine, 'buildScripts/build/themes.mjs'), `
+            import fs from 'node:fs';
+            import path from 'node:path';
+            fs.mkdirSync('resources', {recursive: true});
+            fs.writeFileSync('resources/theme-map.json', JSON.stringify({themes: {'neo-theme-dark': ['theme-dark']}}));
+            fs.mkdirSync('resources/css/neo-theme-dark', {recursive: true});
+        `);
+        write(path.join(stubEngine, 'src/DefaultConfig.mjs'), "export default {themes: ['neo-theme-dark']};\n");
+        writeEngineFileServer(wsDir);
+
+        const okEnv = {...process.env, PATH: bin + path.delimiter + process.env.PATH};
+        const firstRun = spawnSync(process.execPath, [
+            generator, '-w', wsName, '-n', 'FirstApp', '-t', 'neo-theme-dark', '-u', 'no', '-s', 'false', '--no-agent'
+        ], {cwd: root, encoding: 'utf-8', env: okEnv});
+        assert.equal(firstRun.status, 0, `first run succeeds: ${firstRun.stderr}`);
+
+        // Edit package.json and FirstApp's Viewport to simulate user work
+        const pkgPath = path.join(wsDir, 'package.json');
+        const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8'));
+        pkg.dependencies['custom-user-pkg'] = '1.2.3';
+        fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 4) + '\n');
+        const pkgBefore = fs.readFileSync(pkgPath);
+
+        const viewportPath = path.join(wsDir, 'apps/firstapp/view/Viewport.mjs');
+        fs.appendFileSync(viewportPath, '// user edit\n');
+
+        // AC-1 & AC-2: repeating the same finished app exits 1 and leaves every file byte-identical
+        const beforeSnap = snapshotFiles(wsDir);
+        const dupRun = spawnSync(process.execPath, [
+            generator, '-w', wsName, '-n', 'FirstApp', '-t', 'neo-theme-dark', '-u', 'no', '-s', 'false', '--no-agent'
+        ], {cwd: root, encoding: 'utf-8', env: okEnv});
+
+        assert.equal(dupRun.status, 1, 'second run for existing app with neo-config.json exits 1');
+        assert.match(dupRun.stderr, /apps[\\/]firstapp/i, 'stderr names the existing app folder');
+        assert.match(dupRun.stderr, /another app name/i, 'stderr explains how to proceed');
+
+        const afterSnap = snapshotFiles(wsDir);
+        assert.deepEqual([...afterSnap.keys()].sort(), [...beforeSnap.keys()].sort(), 'no files added or removed on refused second run');
+        for (const [rel, buf] of beforeSnap.entries()) {
+            assert.ok(buf.equals(afterSnap.get(rel)), `${rel} is byte-identical after refused second run`);
+        }
+
+        // AC-3: a second run with a NEW app name adds the app and leaves package.json byte-identical
+        const secondAppRun = spawnSync(process.execPath, [
+            generator, '-w', wsName, '-n', 'SecondApp', '-t', 'neo-theme-dark', '-u', 'no', '-s', 'false', '--no-agent'
+        ], {cwd: root, encoding: 'utf-8', env: okEnv});
+        assert.equal(secondAppRun.status, 0, `second app run succeeds: ${secondAppRun.stderr}`);
+        assert.ok(fs.existsSync(path.join(wsDir, 'apps/secondapp/neo-config.json')), 'new app was scaffolded');
+        assert.ok(pkgBefore.equals(fs.readFileSync(pkgPath)), 'package.json is byte-identical after adding second app');
+        const myApps = JSON.parse(fs.readFileSync(path.join(wsDir, 'buildScripts/myApps.json'), 'utf-8'));
+        assert.ok(myApps.apps.includes('FirstApp') && myApps.apps.includes('SecondApp'), 'myApps.json lists both apps');
+
+        // AC-4: after a failed install, repeating the same command completes and lists the app once in myApps.json
+        const retryWs   = 'retry-after-fail',
+              retryDir  = path.join(root, retryWs),
+              retryBin  = path.join(root, 'fail-bin'),
+              retryEng  = path.join(retryDir, 'node_modules/neo.mjs');
+        write(path.join(retryEng, 'buildScripts/build/themes.mjs'), `
+            import fs from 'node:fs';
+            fs.mkdirSync('resources', {recursive: true});
+            fs.writeFileSync('resources/theme-map.json', JSON.stringify({themes: {'neo-theme-dark': ['theme-dark']}}));
+            fs.mkdirSync('resources/css/neo-theme-dark', {recursive: true});
+        `);
+        write(path.join(retryEng, 'src/DefaultConfig.mjs'), "export default {themes: ['neo-theme-dark']};\n");
+        writeEngineFileServer(retryDir);
+
+        const failedFirst = spawnSync(process.execPath, [
+            generator, '-w', retryWs, '-n', 'RetryApp', '-t', 'neo-theme-dark', '-u', 'no', '-s', 'false', '--no-agent'
+        ], {cwd: root, encoding: 'utf-8', env: {...process.env, PATH: retryBin + path.delimiter + process.env.PATH}});
+        assert.equal(failedFirst.status, 7, 'first run fails at npm install');
+        assert.ok(!fs.existsSync(path.join(retryDir, 'apps/retryapp/neo-config.json')), 'neo-config.json not written yet');
+
+        const retrySecond = spawnSync(process.execPath, [
+            generator, '-w', retryWs, '-n', 'RetryApp', '-t', 'neo-theme-dark', '-u', 'no', '-s', 'false', '--no-agent'
+        ], {cwd: root, encoding: 'utf-8', env: okEnv});
+        assert.equal(retrySecond.status, 0, `retry after failed install completes: ${retrySecond.stderr}`);
+        assert.ok(fs.existsSync(path.join(retryDir, 'apps/retryapp/neo-config.json')), 'retry wrote neo-config.json');
+        const retryApps = JSON.parse(fs.readFileSync(path.join(retryDir, 'buildScripts/myApps.json'), 'utf-8'));
+        assert.equal(retryApps.apps.filter(a => a === 'RetryApp').length, 1, 'myApps.json lists RetryApp exactly once');
+        assert.doesNotMatch(retrySecond.stdout, /Overriding/, 'no Overriding warning printed');
     }
 } finally {
     fs.rmSync(root, {recursive: true, force: true})
