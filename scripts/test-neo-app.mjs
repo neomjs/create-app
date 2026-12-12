@@ -91,6 +91,33 @@ write(path.join(bin, 'npm'), '#!/bin/sh\nexit 0\n');
 fs.chmodSync(path.join(bin, 'npm'), 0o755);
 
 try {
+    // Missing prompt inputs must fail before scaffolding, including the theme chosen after installation.
+    {
+        const flags = [
+            ['-w', 'sample', '--workspace'],
+            ['-n', 'MyApp', '--app-name'],
+            ['-t', 'all', '--themes'],
+            ['-u', 'no', '--useSharedWorkers']
+        ];
+
+        for (const omitted of [flags, ...flags.map(flag => [flag])]) {
+            const cwd    = fs.mkdtempSync(path.join(root, 'unattended-')),
+                  args   = flags.filter(flag => !omitted.includes(flag)).flatMap(([key, value]) => [key, value]),
+                  result = spawnSync(process.execPath, [generator, ...args, '-s', 'false', '--no-agent'], {
+                      cwd, encoding: 'utf8', env: {...process.env, PATH: bin + path.delimiter + process.env.PATH},
+                      stdio: 'pipe', timeout: 5000
+                  });
+
+            assert.ifError(result.error);
+            assert.equal(result.status, 1, result.stderr);
+            assert.deepEqual(fs.readdirSync(cwd), [], 'even the theme prompt is checked before any write');
+            assert.match(result.stderr, /npx neo-app -w workspace -n MyApp -t all -u no -s false/);
+            for (const flag of flags) {
+                assert.equal(result.stderr.includes(flag[2]), omitted.includes(flag), result.stderr)
+            }
+        }
+    }
+
     // ── The app name stays data: the server script holds the route as a string ─────────────────────────────────────
     // `%CD%` and `ͻ` (UTF-8 CD BB) are the names a percent-encoded route in a cmd.exe line would expand
     const names = ['MyApp', 'Sales Desk', "O'Brien", 'x; touch pwned', '$(id)', '`id`', 'a&b|c>d', '"q"', 'Ünïcödé',
@@ -602,6 +629,14 @@ try {
         const failBin = path.join(root, 'fail-bin');
         write(path.join(failBin, 'npm'), '#!/bin/sh\nexit 7\n');
         fs.chmodSync(path.join(failBin, 'npm'), 0o755);
+
+        const portfolioRoot = fs.mkdtempSync(path.join(root, 'unattended-portfolio-')),
+              portfolio     = spawnSync(process.execPath, [generator, '--template', 'portfolio', '--no-agent', '-s', 'false'], {
+                  cwd: portfolioRoot, encoding: 'utf8', env: {...process.env, PATH: failBin + path.delimiter + process.env.PATH}
+              });
+
+        assert.equal(portfolio.status, 7, 'portfolio defaults reach the installer without prompting');
+        assert.ok(fs.existsSync(path.join(portfolioRoot, 'portfolio/apps/portfolio/view/Viewport.mjs')));
 
         // AC-1 (standard scaffold): failing npm install aborts immediately without falling through to theme-map.json
         const failInstall = spawnSync(process.execPath, [

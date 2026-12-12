@@ -74,8 +74,15 @@ Choose the themes:
 Copy the engine's docs app into the workspace (it shows nothing until you run `npm run generate-docs-json`):
 > npx neo-app --docs
 
-Of course, you can combine the options, e.g.:
-> npx neo-app -w workspace -n MyApp -t all
+For a script or coding agent without an interactive terminal, supply all four answers.
+Use `-s false` to skip starting the server after the build.
+
+```sh
+npx neo-app -w workspace -n MyApp -t all -u no -s false
+```
+
+If an answer is missing, the generator lists the required options before creating the workspace.
+The portfolio starter supplies its own defaults.
 
 ### Coding agents
 Every new workspace is ready for a coding agent such as Claude Code or Codex:
