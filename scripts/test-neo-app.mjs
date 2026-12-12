@@ -155,7 +155,29 @@ try {
         assert.deepEqual(Object.keys(scripts).filter(name => /^test(-|$)/.test(name)), [], 'a workspace carries no engine test command');
         assert.equal(await openedRoute(path.join(root, 'plain')), 'apps/myapp/', 'server-start opens the app the generator wrote');
         assert.equal(exists('plain', 'src/index.js'), false, 'no webpack entry is written');
-        assert.ok(exists('plain', 'apps/myapp/view/Viewport.mjs'), 'without a template, the workspace keeps the existing app view');
+        const view       = path.join(root, 'plain/apps/myapp/view/Viewport.mjs'),
+              controller = path.join(root, 'plain/apps/myapp/view/ViewportController.mjs');
+
+        for (const file of [view, controller]) {
+            assert.ok(fs.existsSync(file), path.basename(file) + ' is written for the default app');
+            const check = spawnSync(process.execPath, ['--check', file], {encoding: 'utf8'});
+            assert.equal(check.status, 0, check.stderr)
+        }
+
+        const source = fs.readFileSync(view, 'utf8'),
+              logic  = fs.readFileSync(controller, 'utf8');
+
+        assert.match(source, /^import ViewportController\s+from '\.\/ViewportController\.mjs';/m);
+        assert.match(source, /^\s*controller\s*:\s*ViewportController,/m);
+        assert.match(logic, /^import Component\s+from '\.\.\/\.\.\/\.\.\/node_modules\/neo\.mjs\/src\/controller\/Component\.mjs';/m);
+        assert.match(logic, /class ViewportController extends Component\b/);
+        assert.match(logic, /className\s*:\s*'MyApp\.view\.ViewportController'/);
+        assert.match(logic, /export default Neo\.setupClass\(ViewportController\)/);
+
+        const edited = logic.replace('extends Component {', 'extends Component {\n    activate() {}');
+        fs.writeFileSync(controller, edited);
+        run('plain');
+        assert.equal(fs.readFileSync(controller, 'utf8'), edited, 'a repeated scaffold keeps user controller code');
 
         for (const file of ['src/MicroLoader.mjs', 'src/main/addon/README.md']) {
             assert.ok(exists('plain', file), `${file} is still written`)
@@ -184,6 +206,7 @@ try {
         }
 
         assert.match(fs.readFileSync(path.join(root, workspace, 'index.html'), 'utf8'), /href="\.\/apps\/studioportfolio\/"/);
+        assert.equal(exists(workspace, 'apps/studioportfolio/view/ViewportController.mjs'), false);
         const readme = path.join(root, workspace, 'README.md');
         fs.writeFileSync(readme, 'My existing portfolio');
         assert.notEqual(attempt(workspace, '--template', 'portfolio').status, 0);
