@@ -241,13 +241,34 @@ if (programOpts.info) {
             workspace        = path.resolve(cwd, programOpts.workspace || answers['workspace']),
             appPath          = path.join(workspace, '/apps/', appName.toLowerCase(), '/');
 
+        const existingAppConfig = path.join(appPath, 'neo-config.json');
+
+        if (fs.existsSync(existingAppConfig)) {
+            const displayAppPath = path.relative(cwd, appPath) || appPath;
+            console.error(chalk.red(
+                `neo-app: ${displayAppPath} already exists. Choose another app name (-n <name>) to add a new app without overwriting it.`
+            ));
+            process.exit(1);
+        }
+
+        const packageJsonPath   = path.join(workspace, 'package.json'),
+              existingWorkspace = fs.existsSync(packageJsonPath),
+              existingPkg       = existingWorkspace ? requireJson(packageJsonPath) : null,
+              workspaceHasAgent = Boolean(
+                  existingPkg?.devDependencies?.['neo-agent-skills'] ||
+                  existingPkg?.dependencies?.['neo-agent-skills']
+              ),
+              useAgent          = existingWorkspace ? (programOpts.agent && workspaceHasAgent) : programOpts.agent;
+
         fs.mkdirp(appPath, async err => {
             if (err) {
                 throw err;
             }
 
-            createApp          .init(appName, appPath, fs, os, path);
-            createGitignore    .init(workspace, fs, os, path);
+            createApp.init(appName, appPath, fs, os, path);
+            if (!existingWorkspace || !fs.existsSync(path.join(workspace, '.gitignore'))) {
+                createGitignore.init(workspace, fs, os, path);
+            }
             if (programOpts.template === 'portfolio') {
                 createPortfolio(appName, workspace, appPath);
             } else {
@@ -255,23 +276,32 @@ if (programOpts.info) {
                 createViewport.init(appName, appPath, fs, os, path);
                 createViewportController.init(appName, appPath, fs, os, path);
             }
-            createMyAppsJson   .init(appName, workspace, fs, os, path);
-            createPackageJson  .init(appName, workspace, fs, os, path, programOpts.agent);
-            createCssResources .init(appName, workspace, fs, os, path);
-            createServerScript .init(appName, workspace, fs, os, path);
-            createServiceWorker.init(appName, workspace, fs, os, path);
-            createSrcFolder    .init(workspace, fs, os, path, __dirname);
+            createMyAppsJson.init(appName, workspace, fs, os, path);
+            if (!existingWorkspace) {
+                createPackageJson.init(appName, workspace, fs, os, path, programOpts.agent);
+            }
+            createCssResources.init(appName, workspace, fs, os, path);
+            if (!existingWorkspace || !fs.existsSync(path.join(workspace, 'buildScripts/server.mjs'))) {
+                createServerScript.init(appName, workspace, fs, os, path);
+            }
+            if (!existingWorkspace || !fs.existsSync(path.join(workspace, 'ServiceWorker.mjs'))) {
+                createServiceWorker.init(appName, workspace, fs, os, path);
+            }
+            createSrcFolder.init(workspace, fs, os, path, __dirname);
 
-            if (programOpts.agent) {
+            if (useAgent) {
                 createAgentLayer.writeClaudeMd(workspace, fs, path);
                 createAgentLayer.writeMcpConfigs(workspace, fs, path, {appName, useMemory});
             }
 
             for (const script of ['addBuildTools.mjs', 'copyExamples.mjs']) {
-                fs.copySync(
-                    path.join(__dirname, '../resources', script),
-                    path.join(workspace, 'buildScripts', script)
-                );
+                const target = path.join(workspace, 'buildScripts', script);
+                if (!existingWorkspace || !fs.existsSync(target)) {
+                    fs.copySync(
+                        path.join(__dirname, '../resources', script),
+                        target
+                    );
+                }
             }
 
             const cpOpts = { encoding: 'utf-8', env: process.env, cwd: workspace, shell: true, stdio: 'inherit' };
@@ -279,7 +309,7 @@ if (programOpts.info) {
             // npm install — its `prepare` links the app skills when the agent layer is on
             assertStepOk(spawnSync(npmCmd, ['i'], cpOpts), 'npm install', workspace);
 
-            programOpts.agent && createAgentLayer.generateAgentsMd(workspace, fs, path, spawnSync, npxCmd, {useMemory});
+            useAgent && createAgentLayer.generateAgentsMd(workspace, fs, path, spawnSync, npxCmd, {useMemory});
 
             programOpts.docs && copyDocsApp.init(fs, os, path, workspace);
 
@@ -326,7 +356,7 @@ if (programOpts.info) {
                 themes = [...defaults.filter(theme => mapped[theme]), ...Object.keys(mapped).filter(theme => !defaults.includes(theme)).sort()]
             }
 
-            createNeoConfigJson.init(appName, appPath, fs, mainThreadAddons, os, path, themes, useSharedWorkers, useServiceWorker, programOpts.agent);
+            createNeoConfigJson.init(appName, appPath, fs, mainThreadAddons, os, path, themes, useSharedWorkers, useServiceWorker, useAgent);
             createCssResources .initThemes(appName, workspace, themes, mapped, fs, path);
 
             console.log(`\nThis install holds what dev mode needs. ${chalk.cyan('npm run build-all')} adds the build tools once, then builds dist/development, dist/production and dist/esm.`);

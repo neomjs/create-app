@@ -6,13 +6,8 @@ export default {
 
         if (fs.existsSync(filePath)) {
             appsJson = JSON.parse(fs.readFileSync(filePath), 'utf8');
-
-            if (appsJson.apps.includes(appName)) {
-                // todo: we could add an inquirer check to not override it
-                console.log('Warning, an app with this name already exists. Overriding');
-            }
         } else {
-            fs.mkdirSync(path.join(folder, 'buildScripts'));
+            fs.mkdirSync(path.join(folder, 'buildScripts'), {recursive: true});
 
             appsJson = {
                 mainInput : './src/Main.mjs',
@@ -50,8 +45,10 @@ export default {
             };
         }
 
-        appsJson.apps.push(appName);
-        appsJson.apps.sort();
+        if (!appsJson.apps.includes(appName)) {
+            appsJson.apps.push(appName);
+            appsJson.apps.sort();
+        }
 
         fs.writeFileSync(
             filePath,
