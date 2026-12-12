@@ -1,9 +1,18 @@
 export default {
+    /**
+     * @summary Creates the default app's view folder and writes its controller-bound viewport.
+     * @param {String} appName
+     * @param {String} folder
+     * @param {Object} fs
+     * @param {Object} os
+     * @param {Object} path
+     */
     init(appName, folder, fs, os, path) {
         const viewportContent = [
-            "import BaseViewport from '../../../node_modules/neo.mjs/src/container/Viewport.mjs';",
-            "import Component    from '../../../node_modules/neo.mjs/src/component/Base.mjs';",
-            "import TabContainer from '../../../node_modules/neo.mjs/src/tab/Container.mjs';",
+            "import BaseViewport       from '../../../node_modules/neo.mjs/src/container/Viewport.mjs';",
+            "import Component          from '../../../node_modules/neo.mjs/src/component/Base.mjs';",
+            "import TabContainer       from '../../../node_modules/neo.mjs/src/tab/Container.mjs';",
+            "import ViewportController from './ViewportController.mjs';",
             "",
             "/**",
             " * @class " + appName + ".view.Viewport",
@@ -16,6 +25,11 @@ export default {
             "         * @protected",
             "         */",
             "        className: '" + appName + ".view.Viewport',",
+            "        /**",
+            "         * @member {Neo.controller.Component} controller=ViewportController",
+            "         * @reactive",
+            "         */",
+            "        controller: ViewportController,",
             "        /*",
             "         * @member {Object} layout={ntype:'fit'}",
             "         */",

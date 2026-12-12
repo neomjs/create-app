@@ -17,6 +17,7 @@ import createServerScript                      from './createServerScript.mjs';
 import createSrcFolder                         from './createSrcFolder.mjs';
 import createServiceWorker                     from './createServiceWorker.mjs';
 import createViewport                          from './createViewport.mjs';
+import createViewportController                from './createViewportController.mjs';
 import envinfo                                 from 'envinfo';
 import fs                                      from 'fs-extra';
 import os                                      from 'os';
@@ -252,6 +253,7 @@ if (programOpts.info) {
             } else {
                 createIndexHtml.init(appName, appPath, fs, os, path);
                 createViewport.init(appName, appPath, fs, os, path);
+                createViewportController.init(appName, appPath, fs, os, path);
             }
             createMyAppsJson   .init(appName, workspace, fs, os, path);
             createPackageJson  .init(appName, workspace, fs, os, path, programOpts.agent);
