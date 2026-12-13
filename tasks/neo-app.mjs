@@ -3,9 +3,9 @@
 import chalk                                   from 'chalk';
 import {spawnSync}                             from 'child_process';
 import {Command, InvalidArgumentError, Option} from 'commander/esm.mjs';
-import copyDocsApp                             from './copyDocsApp.mjs';
 import createAgentLayer, {resolveUseMemory}    from './createAgentLayer.mjs';
 import createApp                               from './createApp.mjs';
+import createDocsEntry                         from './createDocsEntry.mjs';
 import createGitignore                         from './createGitignore.mjs';
 import createIndexHtml                         from './createIndexHtml.mjs';
 import createMyAppsJson                        from './createMyAppsJson.mjs';
@@ -76,7 +76,7 @@ program
     .addOption(new Option('-v, --useServiceWorker <value>', 'use ServiceWorker').choices(['yes', 'no']).argParser(sanitizeInput))
     .option('-w, --workspace <name>',                       'name of the project root folder', sanitizeInput)
     .addOption(new Option('--template <starter>', 'generate a starter instead of the default app').choices(['portfolio']))
-    .option('--docs',                                       'copy the engine\'s docs app into the workspace; it shows nothing until `npm run generate-docs-json`')
+    .option('--docs',                                       'add the API docs of the engine and your own classes; their data comes from `npm run generate-docs-json`')
     .option('--no-agent',                                   'skip the coding-agent layer (AGENTS.md, CLAUDE.md, the app skills, the Neural Link in development)')
     .option('--agent-only',                                 'add the coding-agent layer to the existing workspace named by -w, then exit')
     .addOption(new Option('--memory [value]',              'configure standalone neo-memory-core MCP server ("yes", "no")').choices(['yes', 'no']).default('no').preset('yes').argParser(value => {
@@ -311,7 +311,7 @@ if (programOpts.info) {
 
             useAgent && createAgentLayer.generateAgentsMd(workspace, fs, path, spawnSync, npxCmd, {useMemory});
 
-            programOpts.docs && copyDocsApp.init(fs, os, path, workspace);
+            programOpts.docs && createDocsEntry.init(fs, path, workspace);
 
             // Dev mode reads only the development themes; the dist environments wait for `npm run build-all`
             assertStepOk(
