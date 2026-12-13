@@ -74,6 +74,10 @@ export default {
             fs.mkdirSync(path.join(folder, 'view'));
         }
 
-        fs.writeFileSync(path.join(folder, 'view/Viewport.mjs'), viewportContent);
+        const file = path.join(folder, 'view/Viewport.mjs');
+
+        if (!fs.existsSync(file)) {
+            fs.writeFileSync(file, viewportContent);
+        }
     }
 };

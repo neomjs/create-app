@@ -14,6 +14,10 @@ export default {
             '</html>',
         ];
 
-        fs.writeFileSync(path.join(folder, 'index.html'), indexContent.join(os.EOL));
+        const file = path.join(folder, 'index.html');
+
+        if (!fs.existsSync(file)) {
+            fs.writeFileSync(file, indexContent.join(os.EOL));
+        }
     }
 };

@@ -20,7 +20,9 @@ export default function createPortfolio(appName, workspace, appPath) {
     ];
 
     for (const [source, destination] of files) {
-        const template = fs.readFileSync(new URL('../resources/portfolio/' + source, import.meta.url), 'utf8');
-        fs.outputFileSync(destination, template.replaceAll('__APP_NAME__', appName).replaceAll('__APP_PATH__', slug));
+        if (!fs.existsSync(destination)) {
+            const template = fs.readFileSync(new URL('../resources/portfolio/' + source, import.meta.url), 'utf8');
+            fs.outputFileSync(destination, template.replaceAll('__APP_NAME__', appName).replaceAll('__APP_PATH__', slug));
+        }
     }
 }

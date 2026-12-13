@@ -71,7 +71,7 @@ Choose an app name:
 Choose the themes:
 > npx neo-app -t all
 
-Copy the engine's docs app into the workspace (it shows nothing until you run `npm run generate-docs-json`):
+Add the API docs of the engine and your own classes (their data comes from `npm run generate-docs-json`):
 > npx neo-app --docs
 
 For a script or coding agent without an interactive terminal, supply all four answers.
@@ -156,8 +156,9 @@ Using the script will create the following content:<br>
 framework version update would require to re-create it)
 4.  dist holds the development themes after the first run; `npm run build-all` adds the development, production and esm
 builds of your app
-5.  docs exists only with `--docs`: a copy of the engine's docs app, which shows documentation views of your app and the
-engine's examples once `npm run generate-docs-json` has run
+5.  docs exists only with `--docs`: a page, a config and a two-line `app.mjs`, which opens the docs app of the installed
+engine. An engine update brings new docs along. The app shows the engine's classes and yours once
+`npm run generate-docs-json` has run
 6.  node_modules => what dev mode and the file server need; the build tools arrive with your first build
 7.  package.json => defines scripts and dependencies. `neo.buildTools` lists the build tools. Your first build installs
 them and adds them to `devDependencies`; the list stays as the recipe, so a build that was interrupted finishes the
@@ -178,9 +179,9 @@ You can run each script via
 *   `build-all-questions`: same as build all, but you can choose what to build using the inquirer interface.
 *   `build-themes`: builds the themes for dev and / or prod and lets you choose if want to use CSS variables.
 *   `build-threads`: builds main, data & vdom (or any combinations) for dev and / or prod.
-*   `create-app`: add an additional app to your project. You can also trigger npx neo-app multiple times.
+*   `create-app`: add an additional app to your project. You can also run `npx neo-app` again in an existing workspace with a new app name — it adds the new app while keeping `package.json`, `buildScripts/server.mjs` (which continues opening the first app), and other existing workspace files intact, and refuses to overwrite an app that already has `neo-config.json`.
 *   `create-theme` copies an existing theme into `resources/css` under a new name. Run `npm run create-theme -- -n theme-acme -b theme-neo --noquestions` to copy the paired Neo theme. Add `neo-theme-acme-light` and `neo-theme-acme-dark` to the app’s `neo-config.json` to use both schemes. The first run installs the build tools.
-*   `generate-docs-json`: writes the data the docs app of a `--docs` workspace reads. Run it once before that app shows anything, and again when you change your app code (e.g. adding new files).
+*   `generate-docs-json`: writes the data the docs app of a `--docs` workspace reads. Run it once before that app shows anything, and again after an engine update or when you change your app code (e.g. adding new files).
 *   `bundle-browser-deps`: builds the browser bundles the engine loads from `node_modules/neo.mjs/dist/`. The npm package ships none of them. `npm install` builds the two the engine imports at startup (`parse5`, `marked`); run this script for the ones loaded on demand (Mermaid, Monaco, highlight.js).
 
 ### Copying the engine's examples

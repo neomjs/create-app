@@ -4,7 +4,7 @@
  * the app the generator wrote, with the app name as data in the workspace's server script and never in a shell line;
  * a workspace gets no `src/index.js`, no `webpack-dev-server` and no command that runs the engine's own test suite,
  * its styles are plain CSS under `resources/css` with no Sass, in `src` and the folders the workspace's theme map names
- * for its themes, and the engine's docs app is copied only with `--docs`.
+ * for its themes, and only `--docs` adds the entry that opens the engine's docs app.
  * A workspace declares only the packages its first run imports; the build tools stand under `neo.buildTools` as a
  * recipe, and `buildScripts/addBuildTools.mjs` installs them once. The generator runs for real in a throwaway
  * directory; the stand-in for npm it runs with installs nothing, so each workspace gets the slice of the installed
@@ -60,19 +60,15 @@ const
     attemptWithMap = (workspace, map, ...options) => {
         const engine = path.join(root, workspace, 'node_modules/neo.mjs');
 
-        // What a real install leaves behind: the docs app is always there, so only the option decides the copy
+        // What a real install leaves behind: the docs app is always there, so only the option decides the entry
         write(path.join(engine, 'buildScripts/build/themes.mjs'),
             `import fs from 'node:fs';\nfs.mkdirSync('resources', {recursive: true});\nfs.writeFileSync('resources/theme-map.json', ${JSON.stringify(JSON.stringify(map))});\n`);
         write(path.join(engine, 'src/DefaultConfig.mjs'),
             "export default {themes: ['neo-theme-light', 'neo-theme-dark', 'neo-theme-neo-light']};\n");
         write(path.join(engine, 'docs/app/view/Viewport.mjs'),    '');
-        write(path.join(engine, 'docs/examples.json'),            '[]');
-        write(path.join(engine, 'docs/neo-config.json'),          '{}');
+        write(path.join(engine, 'docs/index.html'),               '<title>Neo Docs</title>');
+        write(path.join(engine, 'docs/neo-config.json'),          '{"basePath": "../", "mainPath": "../src/Main.mjs"}');
         write(path.join(engine, 'docs/resources/logo.svg'),       '<svg/>');
-        write(path.join(engine, 'resources/lib/highlightjs-LICENSE'),                 'MIT');
-        write(path.join(engine, 'resources/lib/highlightjs-custom-dark-theme.css'),   '');
-        write(path.join(engine, 'resources/lib/highlightjs-custom-github-theme.css'), '');
-        write(path.join(engine, 'resources/lib/highlightjs-line-numbers.css'),        '');
         writeEngineFileServer(path.join(root, workspace));
 
         return spawnSync(process.execPath, [
@@ -176,7 +172,8 @@ try {
 
         const edited = logic.replace('extends Component {', 'extends Component {\n    activate() {}');
         fs.writeFileSync(controller, edited);
-        run('plain');
+        const repeat = attempt('plain');
+        assert.equal(repeat.status, 1, 'a repeated scaffold for a finished app exits 1');
         assert.equal(fs.readFileSync(controller, 'utf8'), edited, 'a repeated scaffold keeps user controller code');
 
         for (const file of ['src/MicroLoader.mjs', 'src/main/addon/README.md']) {
@@ -627,23 +624,29 @@ try {
             '{\r\n  "name": "x",\r\n  "devDependencies": {\r\n    "b": "^3"\r\n  }\r\n}\r\n', 'the indent and the line ending stay')
     }
 
-    // ── --docs: the copy runs as before ─────────────────────────────────────────────────────────────────────────────
+    // ── --docs: a page, a config and the entry; the docs app itself stays in the engine ─────────────────────────────
     {
         run('withdocs', '--docs');
 
-        assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'withdocs/docs/neo-config.json'), 'utf-8')).appPath, '../../docs/app.mjs');
+        const
+            docs    = path.join(root, 'withdocs/docs'),
+            read    = file => fs.readFileSync(path.join(docs, file), 'utf-8'),
+            entry   = read('app.mjs'),
+            [, view] = entry.match(/^import Viewport from '(.+)';\n/);
 
-        for (const environment of ['development', 'production']) {
-            assert.ok(exists('withdocs', `dist/${environment}/docs/resources/logo.svg`), `--docs copies the resources into dist/${environment}`)
-        }
+        assert.deepEqual(fs.readdirSync(docs).sort(), ['app.mjs', 'index.html', 'neo-config.json'], '--docs copies no app');
+        assert.ok(fs.existsSync(path.join(docs, view)), `the entry opens a view the engine has: ${view}`);
+        assert.ok(entry.includes("Neo.app({mainView: Viewport, name: 'Docs'})"), 'and starts it');
+        assert.equal(read('index.html'), '<title>Neo Docs</title>', "the page is the engine's");
+        assert.deepEqual(JSON.parse(read('neo-config.json')), {
+            appPath       : '../../docs/app.mjs',
+            basePath      : '../',
+            mainPath      : '../node_modules/neo.mjs/src/Main.mjs',
+            workerBasePath: '../node_modules/neo.mjs/src/worker/'
+        }, "the config is the engine's, with the paths of a workspace");
 
-        for (const asset of [
-            'highlightjs-LICENSE',
-            'highlightjs-custom-dark-theme.css',
-            'highlightjs-custom-github-theme.css',
-            'highlightjs-line-numbers.css'
-        ]) {
-            assert.ok(exists('withdocs', 'resources/lib', asset), `--docs copies ${asset} into workspace resources/lib`)
+        for (const folder of ['dist/development/docs', 'dist/production/docs', 'resources/lib']) {
+            assert.equal(exists('withdocs', folder), false, `--docs adds no ${folder}`)
         }
     }
 
@@ -695,6 +698,158 @@ try {
         assert.equal(failTheme.status, 3, 'standard scaffold exits with theme build failure status');
         assert.match(failTheme.stderr, /theme build failed \(exit 3\)/, 'stderr names the failed theme build step');
         assert.doesNotMatch(failTheme.stderr, /theme-map\.json/, 'stderr does not fall through to theme-map.json diagnostic');
+    }
+
+    // ── Second-run safety in an existing workspace (#109) ───────────────────────────────────────────────────────────
+    {
+        const snapshotFiles = dir => {
+            const out = new Map();
+            const walk = current => {
+                for (const entry of fs.readdirSync(current, {withFileTypes: true})) {
+                    if (entry.name === 'node_modules') continue;
+                    const full = path.join(current, entry.name);
+                    if (entry.isDirectory()) {
+                        walk(full);
+                    } else {
+                        out.set(path.relative(dir, full), fs.readFileSync(full));
+                    }
+                }
+            };
+            walk(dir);
+            return out;
+        };
+
+        const wsName = 'repeat-guard',
+              wsDir  = path.join(root, wsName);
+
+        // Seed stub engine in the workspace so fake npm succeeds and theme build completes
+        const stubEngine = path.join(wsDir, 'node_modules/neo.mjs');
+        write(path.join(stubEngine, 'buildScripts/build/themes.mjs'), `
+            import fs from 'node:fs';
+            import path from 'node:path';
+            fs.mkdirSync('resources', {recursive: true});
+            fs.writeFileSync('resources/theme-map.json', JSON.stringify({themes: {'neo-theme-dark': ['theme-dark']}}));
+            fs.mkdirSync('resources/css/neo-theme-dark', {recursive: true});
+        `);
+        write(path.join(stubEngine, 'src/DefaultConfig.mjs'), "export default {themes: ['neo-theme-dark']};\n");
+        write(path.join(stubEngine, 'docs/index.html'), '<title>Neo Docs</title>\n');
+        write(path.join(stubEngine, 'docs/neo-config.json'), '{}');
+        writeEngineFileServer(wsDir);
+
+        const noSkillsBin = path.join(root, 'no-skills-bin');
+        write(path.join(noSkillsBin, 'npm'), '#!/bin/sh\nexit 0\n');
+        write(path.join(noSkillsBin, 'npx'), '#!/bin/sh\necho "neo-agent-skills not installed" >&2\nexit 1\n');
+        fs.chmodSync(path.join(noSkillsBin, 'npm'), 0o755);
+        fs.chmodSync(path.join(noSkillsBin, 'npx'), 0o755);
+
+        const okEnv = {...process.env, PATH: noSkillsBin + path.delimiter + process.env.PATH};
+        const firstRun = spawnSync(process.execPath, [
+            generator, '-w', wsName, '-n', 'FirstApp', '-t', 'neo-theme-dark', '-u', 'no', '-s', 'false', '--no-agent', '--docs'
+        ], {cwd: root, encoding: 'utf-8', env: okEnv});
+        assert.equal(firstRun.status, 0, `first run succeeds: ${firstRun.stderr}`);
+
+        // Edit package.json and FirstApp's Viewport to simulate user work
+        const pkgPath = path.join(wsDir, 'package.json');
+        const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8'));
+        pkg.dependencies['custom-user-pkg'] = '1.2.3';
+        fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 4) + '\n');
+        const pkgBefore = fs.readFileSync(pkgPath);
+
+        const viewportPath = path.join(wsDir, 'apps/firstapp/view/Viewport.mjs');
+        fs.appendFileSync(viewportPath, '// user edit\n');
+
+        // AC-1 & AC-2: repeating the same finished app exits 1 and leaves every file byte-identical
+        const beforeSnap = snapshotFiles(wsDir);
+        const dupRun = spawnSync(process.execPath, [
+            generator, '-w', wsName, '-n', 'FirstApp', '-t', 'neo-theme-dark', '-u', 'no', '-s', 'false', '--no-agent'
+        ], {cwd: root, encoding: 'utf-8', env: okEnv});
+
+        assert.equal(dupRun.status, 1, 'second run for existing app with neo-config.json exits 1');
+        assert.match(dupRun.stderr, /apps[\\/]firstapp/i, 'stderr names the existing app folder');
+        assert.match(dupRun.stderr, /another app name/i, 'stderr explains how to proceed');
+
+        const afterSnap = snapshotFiles(wsDir);
+        assert.deepEqual([...afterSnap.keys()].sort(), [...beforeSnap.keys()].sort(), 'no files added or removed on refused second run');
+        for (const [rel, buf] of beforeSnap.entries()) {
+            assert.ok(buf.equals(afterSnap.get(rel)), `${rel} is byte-identical after refused second run`);
+        }
+
+        // AC-3: adding a second app with DEFAULT flags after a --no-agent first run succeeds without local Skills binary,
+        // keeps package.json byte-identical, and avoids a partial agent setup
+        const secondAppRun = spawnSync(process.execPath, [
+            generator, '-w', wsName, '-n', 'SecondApp', '-t', 'neo-theme-dark', '-u', 'no', '-s', 'false'
+        ], {cwd: root, encoding: 'utf-8', env: okEnv});
+        assert.equal(secondAppRun.status, 0, `second app run with default flags succeeds: ${secondAppRun.stderr}`);
+        assert.ok(fs.existsSync(path.join(wsDir, 'apps/secondapp/neo-config.json')), 'new app was scaffolded');
+        assert.ok(pkgBefore.equals(fs.readFileSync(pkgPath)), 'package.json is byte-identical after adding second app');
+        assert.ok(!fs.existsSync(path.join(wsDir, 'CLAUDE.md')), 'no partial CLAUDE.md written in a --no-agent workspace');
+        assert.ok(!fs.existsSync(path.join(wsDir, 'AGENTS.md')), 'no partial AGENTS.md written in a --no-agent workspace');
+        assert.ok(!fs.existsSync(path.join(wsDir, '.mcp.json')), 'no partial .mcp.json written in a --no-agent workspace');
+        assert.ok(!fs.existsSync(path.join(wsDir, '.codex/config.toml')), 'no partial .codex/config.toml written in a --no-agent workspace');
+        const secondCfg = JSON.parse(fs.readFileSync(path.join(wsDir, 'apps/secondapp/neo-config.json'), 'utf-8'));
+        assert.equal(secondCfg.useAiClient, undefined, 'SecondApp keeps workspace no-agent policy');
+        const myApps = JSON.parse(fs.readFileSync(path.join(wsDir, 'buildScripts/myApps.json'), 'utf-8'));
+        assert.ok(myApps.apps.includes('FirstApp') && myApps.apps.includes('SecondApp'), 'myApps.json lists both apps');
+
+        // Individual workspace output protection: edited addon README (with MicroLoader moved aside) + edited Docs page on second --docs run
+        const addonReadmePath = path.join(wsDir, 'src/main/addon/README.md'),
+              microLoaderPath = path.join(wsDir, 'src/MicroLoader.mjs'),
+              docsPagePath    = path.join(wsDir, 'docs/index.html'),
+              docsEntryPath   = path.join(wsDir, 'docs/app.mjs');
+        fs.appendFileSync(addonReadmePath, '\n// custom addon note\n');
+        const addonReadmeBefore = fs.readFileSync(addonReadmePath);
+        fs.rmSync(microLoaderPath);
+        fs.appendFileSync(docsPagePath, '<!-- custom docs edit -->\n');
+        const docsPageBefore = fs.readFileSync(docsPagePath);
+        fs.rmSync(docsEntryPath);
+
+        const thirdAppRun = spawnSync(process.execPath, [
+            generator, '-w', wsName, '-n', 'ThirdApp', '-t', 'neo-theme-dark', '-u', 'no', '-s', 'false', '--no-agent', '--docs'
+        ], {cwd: root, encoding: 'utf-8', env: okEnv});
+        assert.equal(thirdAppRun.status, 0, `third app --docs run succeeds: ${thirdAppRun.stderr}`);
+        assert.ok(fs.existsSync(microLoaderPath), 'missing MicroLoader.mjs was restored');
+        assert.ok(addonReadmeBefore.equals(fs.readFileSync(addonReadmePath)), 'edited src/main/addon/README.md was not overwritten');
+        assert.ok(docsPageBefore.equals(fs.readFileSync(docsPagePath)), 'edited docs/index.html was not overwritten');
+        assert.ok(fs.existsSync(docsEntryPath), 'missing docs/app.mjs was restored');
+
+        // AC-4: after a failed install, repeating the same command completes and lists the app once in myApps.json
+        const retryWs   = 'retry-after-fail',
+              retryDir  = path.join(root, retryWs),
+              retryBin  = path.join(root, 'fail-bin'),
+              retryEng  = path.join(retryDir, 'node_modules/neo.mjs');
+        write(path.join(retryEng, 'buildScripts/build/themes.mjs'), `
+            import fs from 'node:fs';
+            fs.mkdirSync('resources', {recursive: true});
+            fs.writeFileSync('resources/theme-map.json', JSON.stringify({themes: {'neo-theme-dark': ['theme-dark']}}));
+            fs.mkdirSync('resources/css/neo-theme-dark', {recursive: true});
+        `);
+        write(path.join(retryEng, 'src/DefaultConfig.mjs'), "export default {themes: ['neo-theme-dark']};\n");
+        writeEngineFileServer(retryDir);
+
+        const failedFirst = spawnSync(process.execPath, [
+            generator, '-w', retryWs, '-n', 'RetryApp', '-t', 'neo-theme-dark', '-u', 'no', '-s', 'false', '--no-agent'
+        ], {cwd: root, encoding: 'utf-8', env: {...process.env, PATH: retryBin + path.delimiter + process.env.PATH}});
+        assert.equal(failedFirst.status, 7, 'first run fails at npm install');
+        assert.ok(!fs.existsSync(path.join(retryDir, 'apps/retryapp/neo-config.json')), 'neo-config.json not written yet');
+
+        // Simulate user edits after the failed install (including ViewportController.mjs)
+        const retryCtrlPath = path.join(retryDir, 'apps/retryapp/view/ViewportController.mjs'),
+              retryViewPath = path.join(retryDir, 'apps/retryapp/view/Viewport.mjs');
+        fs.appendFileSync(retryCtrlPath, '// custom controller edit\n');
+        fs.appendFileSync(retryViewPath, '// custom viewport edit\n');
+        const retryCtrlBefore = fs.readFileSync(retryCtrlPath),
+              retryViewBefore = fs.readFileSync(retryViewPath);
+
+        const retrySecond = spawnSync(process.execPath, [
+            generator, '-w', retryWs, '-n', 'RetryApp', '-t', 'neo-theme-dark', '-u', 'no', '-s', 'false', '--no-agent'
+        ], {cwd: root, encoding: 'utf-8', env: okEnv});
+        assert.equal(retrySecond.status, 0, `retry after failed install completes: ${retrySecond.stderr}`);
+        assert.ok(fs.existsSync(path.join(retryDir, 'apps/retryapp/neo-config.json')), 'retry wrote neo-config.json');
+        assert.ok(retryCtrlBefore.equals(fs.readFileSync(retryCtrlPath)), 'edited ViewportController.mjs preserved across interrupted retry');
+        assert.ok(retryViewBefore.equals(fs.readFileSync(retryViewPath)), 'edited Viewport.mjs preserved across interrupted retry');
+        const retryApps = JSON.parse(fs.readFileSync(path.join(retryDir, 'buildScripts/myApps.json'), 'utf-8'));
+        assert.equal(retryApps.apps.filter(a => a === 'RetryApp').length, 1, 'myApps.json lists RetryApp exactly once');
+        assert.doesNotMatch(retrySecond.stdout, /Overriding/, 'no Overriding warning printed');
     }
 } finally {
     fs.rmSync(root, {recursive: true, force: true})
