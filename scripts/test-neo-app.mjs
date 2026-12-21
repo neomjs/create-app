@@ -13,6 +13,7 @@
 
 import assert                             from 'node:assert/strict';
 import {spawn, spawnSync}                 from 'node:child_process';
+import crypto                             from 'node:crypto';
 import fs                                 from 'node:fs';
 import os                                 from 'node:os';
 import path                               from 'node:path';
@@ -66,8 +67,14 @@ const
         write(path.join(engine, 'src/DefaultConfig.mjs'),
             "export default {themes: ['neo-theme-light', 'neo-theme-dark', 'neo-theme-neo-light']};\n");
         write(path.join(engine, 'docs/app/view/Viewport.mjs'),    '');
-        write(path.join(engine, 'docs/index.html'),               '<title>Neo Docs</title>');
-        write(path.join(engine, 'docs/neo-config.json'),          '{"basePath": "../", "mainPath": "../src/Main.mjs"}');
+        write(path.join(engine, 'docs/index.html'),               '<title>Neo Docs</title><script src="../src/MicroLoader.mjs" type="module"></script>');
+        write(path.join(engine, 'docs/neo-config.json'),          JSON.stringify({
+            basePath        : '../',
+            mainPath        : '../src/Main.mjs',
+            mainThreadAddons: ['DragDrop', 'LocalStorage', 'Navigator', 'ResizeObserver', 'Stylesheet'],
+            themes          : ['neo-theme-neo-dark', 'neo-theme-neo-light', 'neo-theme-light', 'neo-theme-dark'],
+            themeStorageKey : 'docsTheme'
+        }));
         write(path.join(engine, 'docs/resources/logo.svg'),       '<svg/>');
         writeEngineFileServer(path.join(root, workspace));
 
@@ -637,13 +644,64 @@ try {
         assert.deepEqual(fs.readdirSync(docs).sort(), ['app.mjs', 'index.html', 'neo-config.json'], '--docs copies no app');
         assert.ok(fs.existsSync(path.join(docs, view)), `the entry opens a view the engine has: ${view}`);
         assert.ok(entry.includes("Neo.app({mainView: Viewport, name: 'Docs'})"), 'and starts it');
-        assert.equal(read('index.html'), '<title>Neo Docs</title>', "the page is the engine's");
+        assert.equal(read('index.html'), '<title>Neo Docs</title><script src="../src/MicroLoader.mjs" type="module"></script>', "the page is the engine's with standard ../src/MicroLoader.mjs");
         assert.deepEqual(JSON.parse(read('neo-config.json')), {
-            appPath       : '../../docs/app.mjs',
-            basePath      : '../',
-            mainPath      : '../node_modules/neo.mjs/src/Main.mjs',
-            workerBasePath: '../node_modules/neo.mjs/src/worker/'
-        }, "the config is the engine's, with the paths of a workspace");
+            appPath         : '../../docs/app.mjs',
+            basePath        : '../',
+            mainPath        : '../node_modules/neo.mjs/src/Main.mjs',
+            mainThreadAddons: ['DragDrop', 'LocalStorage', 'Navigator', 'ResizeObserver', 'Stylesheet'],
+            themes          : ['neo-theme-neo-dark', 'neo-theme-neo-light', 'neo-theme-light', 'neo-theme-dark'],
+            themeStorageKey : 'docsTheme',
+            workerBasePath  : '../node_modules/neo.mjs/src/worker/'
+        }, "the config propagates Engine themes, LocalStorage, and themeStorageKey with workspace paths");
+
+        const fallbackPath   = fileURLToPath(new URL('../resources/MicroLoader.mjs', import.meta.url)),
+              fallbackBytes  = fs.readFileSync(fallbackPath),
+              fallbackBlobId = crypto.createHash('sha1').update(`blob ${fallbackBytes.length}\0`).update(fallbackBytes).digest('hex'),
+              loaderBytes    = fs.readFileSync(path.join(root, 'withdocs/src/MicroLoader.mjs')),
+              loaderSource   = loaderBytes.toString('utf-8');
+        assert.equal(fallbackBlobId, 'c8a47988394745e7b071c3de55b8746b6ab5e8fb', 'fallback resources/MicroLoader.mjs matches pinned Engine v14.3 dev blob');
+        assert.ok(loaderBytes.equals(fallbackBytes), 'workspace fallback MicroLoader.mjs matches resources/MicroLoader.mjs byte-for-byte');
+        assert.match(loaderSource, /readStoredTheme\(config\.themeStorageKey\)/, 'fallback MicroLoader.mjs resolves themeStorageKey before first paint');
+        assert.match(loaderSource, /resolveStartTheme/, 'fallback MicroLoader.mjs resolves startTheme and ?theme= overrides');
+
+        // When npm install populates node_modules/neo.mjs/src/MicroLoader.mjs, fresh workspaces copy the installed
+        // engine loader directly; writing the marker inside the fake npm shim catches any reordering before npm install.
+        const engineLoaderMarker = '// installed engine MicroLoader v14.3\n',
+              installBin         = path.join(root, 'install-loader-bin'),
+              installShimScript  = path.join(root, 'install-loader-shim.mjs'),
+              installWs          = 'withdocs-engine-loader',
+              installEng         = path.join(root, installWs, 'node_modules/neo.mjs'),
+              installedLoader    = path.join(installEng, 'src/MicroLoader.mjs');
+        write(path.join(installEng, 'buildScripts/build/themes.mjs'),
+            `import fs from 'node:fs';\nfs.mkdirSync('resources', {recursive: true});\nfs.writeFileSync('resources/theme-map.json', ${JSON.stringify(JSON.stringify(themeMap))});\n`);
+        write(path.join(installEng, 'src/DefaultConfig.mjs'),
+            "export default {themes: ['neo-theme-light', 'neo-theme-dark', 'neo-theme-neo-light']};\n");
+        write(path.join(installEng, 'docs/app/view/Viewport.mjs'), '');
+        write(path.join(installEng, 'docs/index.html'), '<title>Neo Docs</title><script src="../src/MicroLoader.mjs" type="module"></script>');
+        write(path.join(installEng, 'docs/neo-config.json'), JSON.stringify({
+            basePath        : '../',
+            mainPath        : '../src/Main.mjs',
+            mainThreadAddons: ['DragDrop', 'LocalStorage', 'Navigator', 'ResizeObserver', 'Stylesheet'],
+            themes          : ['neo-theme-neo-dark', 'neo-theme-neo-light', 'neo-theme-light', 'neo-theme-dark'],
+            themeStorageKey : 'docsTheme'
+        }));
+        writeEngineFileServer(path.join(root, installWs));
+        write(installShimScript,
+            `import fs from 'node:fs';\nimport path from 'node:path';\nconst target = ${JSON.stringify(installedLoader)};\nfs.mkdirSync(path.dirname(target), {recursive: true});\nfs.writeFileSync(target, ${JSON.stringify(engineLoaderMarker)});\n`);
+        write(path.join(installBin, 'npm'), `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(installShimScript)}\n`);
+        fs.chmodSync(path.join(installBin, 'npm'), 0o755);
+        assert.equal(fs.existsSync(installedLoader), false, 'installed engine MicroLoader.mjs does not exist before npm install');
+
+        const installRun = spawnSync(process.execPath, [
+            generator, '-w', installWs, '-n', 'MyApp', '-t', 'neo-theme-dark', '-u', 'no', '-s', 'false', '--no-agent', '--docs'
+        ], {cwd: root, encoding: 'utf-8', env: {...process.env, PATH: installBin + path.delimiter + process.env.PATH}});
+        assert.equal(installRun.status, 0, installRun.stderr);
+        assert.equal(
+            fs.readFileSync(path.join(root, installWs, 'src/MicroLoader.mjs'), 'utf-8'),
+            engineLoaderMarker,
+            'fresh workspace prefers node_modules/neo.mjs/src/MicroLoader.mjs populated during npm install'
+        );
 
         for (const folder of ['dist/development/docs', 'dist/production/docs', 'resources/lib']) {
             assert.equal(exists('withdocs', folder), false, `--docs adds no ${folder}`)
@@ -791,26 +849,46 @@ try {
         const myApps = JSON.parse(fs.readFileSync(path.join(wsDir, 'buildScripts/myApps.json'), 'utf-8'));
         assert.ok(myApps.apps.includes('FirstApp') && myApps.apps.includes('SecondApp'), 'myApps.json lists both apps');
 
-        // Individual workspace output protection: edited addon README (with MicroLoader moved aside) + edited Docs page on second --docs run
+        // Individual workspace output protection: edited addon README, customized docs/neo-config.json, docs/index.html,
+        // and customized src/MicroLoader.mjs survive a second --docs run without overwrite; missing files still restore.
         const addonReadmePath = path.join(wsDir, 'src/main/addon/README.md'),
               microLoaderPath = path.join(wsDir, 'src/MicroLoader.mjs'),
               docsPagePath    = path.join(wsDir, 'docs/index.html'),
+              docsConfigPath  = path.join(wsDir, 'docs/neo-config.json'),
               docsEntryPath   = path.join(wsDir, 'docs/app.mjs');
         fs.appendFileSync(addonReadmePath, '\n// custom addon note\n');
         const addonReadmeBefore = fs.readFileSync(addonReadmePath);
-        fs.rmSync(microLoaderPath);
+        fs.appendFileSync(microLoaderPath, '\n// custom loader edit\n');
+        const microLoaderBefore = fs.readFileSync(microLoaderPath);
         fs.appendFileSync(docsPagePath, '<!-- custom docs edit -->\n');
         const docsPageBefore = fs.readFileSync(docsPagePath);
+        const customDocsCfg  = {...JSON.parse(fs.readFileSync(docsConfigPath, 'utf-8')), themeStorageKey: 'customDocsTheme'};
+        fs.writeFileSync(docsConfigPath, JSON.stringify(customDocsCfg, null, 4));
+        const docsConfigBefore = fs.readFileSync(docsConfigPath);
         fs.rmSync(docsEntryPath);
 
         const thirdAppRun = spawnSync(process.execPath, [
             generator, '-w', wsName, '-n', 'ThirdApp', '-t', 'neo-theme-dark', '-u', 'no', '-s', 'false', '--no-agent', '--docs'
         ], {cwd: root, encoding: 'utf-8', env: okEnv});
         assert.equal(thirdAppRun.status, 0, `third app --docs run succeeds: ${thirdAppRun.stderr}`);
-        assert.ok(fs.existsSync(microLoaderPath), 'missing MicroLoader.mjs was restored');
+        assert.ok(microLoaderBefore.equals(fs.readFileSync(microLoaderPath)), 'edited src/MicroLoader.mjs was not overwritten');
         assert.ok(addonReadmeBefore.equals(fs.readFileSync(addonReadmePath)), 'edited src/main/addon/README.md was not overwritten');
         assert.ok(docsPageBefore.equals(fs.readFileSync(docsPagePath)), 'edited docs/index.html was not overwritten');
+        assert.ok(docsConfigBefore.equals(fs.readFileSync(docsConfigPath)), 'edited docs/neo-config.json was not overwritten');
         assert.ok(fs.existsSync(docsEntryPath), 'missing docs/app.mjs was restored');
+
+        // Customize the restored docs/app.mjs and remove src/MicroLoader.mjs; a fourth --docs rerun restores the
+        // missing loader while preserving both edited docs/app.mjs and edited docs/neo-config.json byte-for-byte.
+        fs.appendFileSync(docsEntryPath, '\n// custom docs entry edit\n');
+        const docsEntryBefore = fs.readFileSync(docsEntryPath);
+        fs.rmSync(microLoaderPath);
+        const fourthAppRun = spawnSync(process.execPath, [
+            generator, '-w', wsName, '-n', 'FourthApp', '-t', 'neo-theme-dark', '-u', 'no', '-s', 'false', '--no-agent', '--docs'
+        ], {cwd: root, encoding: 'utf-8', env: okEnv});
+        assert.equal(fourthAppRun.status, 0, `fourth app --docs run succeeds: ${fourthAppRun.stderr}`);
+        assert.ok(fs.existsSync(microLoaderPath), 'missing MicroLoader.mjs was restored');
+        assert.ok(docsEntryBefore.equals(fs.readFileSync(docsEntryPath)), 'edited docs/app.mjs stayed intact across fourth run');
+        assert.ok(docsConfigBefore.equals(fs.readFileSync(docsConfigPath)), 'edited docs/neo-config.json stayed intact across fourth run');
 
         // AC-4: after a failed install, repeating the same command completes and lists the app once in myApps.json
         const retryWs   = 'retry-after-fail',
