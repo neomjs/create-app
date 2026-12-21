@@ -4,11 +4,12 @@ export default {
             fs.mkdirpSync(path.join(folder, 'src/main/addon'));
         }
 
-        const loaderFile = path.join(folder, 'src/MicroLoader.mjs');
+        const loaderFile   = path.join(folder, 'src/MicroLoader.mjs'),
+              engineLoader = path.join(folder, 'node_modules/neo.mjs/src/MicroLoader.mjs');
 
         if (!fs.existsSync(loaderFile)) {
             fs.copySync(
-                path.join(__dirname, '../resources/MicroLoader.mjs'),
+                fs.existsSync(engineLoader) ? engineLoader : path.join(__dirname, '../resources/MicroLoader.mjs'),
                 loaderFile
             );
         }
