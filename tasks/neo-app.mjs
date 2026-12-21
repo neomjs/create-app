@@ -287,6 +287,7 @@ if (programOpts.info) {
             if (!existingWorkspace || !fs.existsSync(path.join(workspace, 'ServiceWorker.mjs'))) {
                 createServiceWorker.init(appName, workspace, fs, os, path);
             }
+            createSrcFolder.init(workspace, fs, os, path, __dirname);
 
             if (useAgent) {
                 createAgentLayer.writeClaudeMd(workspace, fs, path);
@@ -307,8 +308,6 @@ if (programOpts.info) {
 
             // npm install — its `prepare` links the app skills when the agent layer is on
             assertStepOk(spawnSync(npmCmd, ['i'], cpOpts), 'npm install', workspace);
-
-            createSrcFolder.init(workspace, fs, os, path, __dirname);
 
             useAgent && createAgentLayer.generateAgentsMd(workspace, fs, path, spawnSync, npxCmd, {useMemory});
 
