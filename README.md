@@ -49,13 +49,14 @@ Use `-w <folder>` and `-n <AppName>` to choose another folder or app name, or `-
 
 > npx neo-app
 
-Running the script will prompt 3 questions:
+Running the script will prompt 4 questions:
 1. Choose a workspace folder name. This folder will get created inside the terminal / CMD folder you are in.<br>
     You can rename it later on if needed.<br>
     <img width="500px" src="https://raw.githubusercontent.com/neomjs/pages/master/resources_pub/images/createApp/workspace.png">
 2. Choose an app name (Pascal Case)<br>
     <img width="500px" src="https://raw.githubusercontent.com/neomjs/pages/master/resources_pub/images/createApp/appname.png">
-3. Choose the themes you want to use (you can change this later on inside the neo-config.json)<br>
+3. Choose whether to use SharedWorkers. Only pick yes for apps with several browser windows (multiple main threads).
+4. Choose the themes you want to use (asked after the install completes; you can change this later on inside the neo-config.json)<br>
     <img width="500px" src="https://raw.githubusercontent.com/neomjs/pages/master/resources_pub/images/createApp/themes.png">
 
 ## Script Options
@@ -150,7 +151,7 @@ dist/production is using webpack based builds (no source-maps, minified)
 Using the script will create the following content:<br>
 <img width="800px" src="https://raw.githubusercontent.com/neomjs/pages/master/resources_pub/images/createApp/workspaceContent.png">
 
-1.  .gitignore has a basic setup excluding IDE related files, the dist folder & the package-lock.json
+1.  .gitignore has a basic setup excluding IDE related files and the dist folder
 2.  apps contains the source files of your new app. You can create multiple apps as needed.
 3.  buildScripts contains meta-infos (in theory this could get stored inside the neo.mjs node_module, but then every
 framework version update would require to re-create it)
@@ -204,13 +205,13 @@ It is recommended to use the development mode (non dist version) for developing 
 This way you can just reload the App page whenever you change the code base.
 No need for source-maps and a very smooth debugging experience.
 
-You ideally want to start with changing the view/MainContainer.mjs file.
+You ideally want to start with changing the `apps/<app>/view/Viewport.mjs` file.
 
 Once you get to a point where you want to test your changes inside the dist versions, take a look at:
 <a href="#packagejson-scripts">package.json Scripts</a>.
 
 ## Learning neo.mjs
-Take a look into the new <a href="https://neomjs.com/dist/production/apps/portal/#/learn">Learning Section</a>
+Take a look into the new <a href="https://neomjs.com/learn">Learning Section</a>
 
 ## Feedback and Questions
 Feel free to use one of these options (or both):<br>
@@ -218,11 +219,9 @@ Feel free to use one of these options (or both):<br>
 <a href="https://discord.gg/6p8paPq">Discord Chat Invite Link</a>
 
 ## Alternative options to create an App
-1. Use <a href="https://github.com/neomjs/create-app">npx neo-app</a>
-2. Clone or fork the <a href="https://github.com/neomjs/workspace">neo.mjs workspace</a> (if there are any issues with npx neo-app)
-3. In case you want to get the <a href="https://github.com/neomjs/neo">neomjs/neo</a> repository running locally, please take a look at
+1. Use <a href="https://github.com/neomjs/create-app">npx neo-app</a> (if it fails, please open <a href="https://github.com/neomjs/create-app/issues/new">a new issue</a>)
+2. In case you want to get the <a href="https://github.com/neomjs/neo">neomjs/neo</a> repository running locally, please take a look at
    the <a href="https://github.com/neomjs/neo/blob/dev/.github/GETTING_STARTED.md">neo.mjs Getting Started Guide</a>.
-   Step 6 creates a new App inside neo/apps
 
 ## Kudos
 The npx neo-app script is deeply inspired by <a href="https://github.com/facebook/create-react-app">Create React App</a>.
