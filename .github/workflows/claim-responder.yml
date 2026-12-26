@@ -3,11 +3,15 @@
 name: Claim responder
 
 permissions:
-  contents: read       # sparse checkout of neomjs/neo rule modules in the called workflow
+  checks: read         # pull request check-run rollup state for competing-PR blocked detection
+  contents: read       # the four rule modules, read from neomjs/neo at the pinned SHA through the contents API
   issues: write        # auto-assignment and release notices on curated issues
   pull-requests: write # overlap and residual-scope notices on pull requests
+  statuses: read       # commit status rollup state for competing-PR blocked detection
 
 on:
+  issues:
+    types: [opened]
   issue_comment:
     types: [created]
   pull_request_target:
@@ -17,14 +21,32 @@ jobs:
   respond:
     if: >-
       (
+        github.event_name == 'issues' &&
+        github.event.action == 'opened' &&
+        github.event.issue.state == 'open' &&
+        github.event.issue.user.type != 'Bot' &&
+        !contains(fromJSON('["COLLABORATOR","MEMBER","OWNER"]'), github.event.issue.author_association)
+      ) || (
         github.event_name == 'issue_comment' &&
         !github.event.issue.pull_request &&
         github.event.issue.state == 'open' &&
         github.event.comment.user.type != 'Bot' &&
         !contains(fromJSON('["COLLABORATOR","MEMBER","OWNER"]'), github.event.comment.author_association) &&
-        (contains(github.event.issue.labels.*.name, 'good first issue') || contains(github.event.issue.labels.*.name, 'help wanted'))
+        (
+          contains(github.event.issue.labels.*.name, 'good first issue') ||
+          contains(github.event.issue.labels.*.name, 'help wanted') ||
+          github.event.comment.user.id == github.event.issue.user.id ||
+          github.event.comment.user.login == github.event.issue.user.login ||
+          contains(github.event.comment.body, '/claim') ||
+          contains(github.event.comment.body, '/assign') ||
+          contains(github.event.comment.body, '/take')
+        )
       ) || (
         github.event_name == 'pull_request_target' &&
-        github.event.pull_request.user.type != 'Bot'
+        github.event.pull_request.user.type != 'Bot' &&
+        (
+          github.event.action == 'closed' ||
+          !contains(fromJSON('["COLLABORATOR","MEMBER","OWNER"]'), github.event.pull_request.author_association)
+        )
       )
-    uses: neomjs/neo/.github/workflows/claim-responder.yml@7cb40d9bfeefb5deb8c80cc39fec56fbff04cee0
+    uses: neomjs/neo/.github/workflows/claim-responder.yml@3aa53fba50291d5394a6d632b5d27da0e6bd7b10
