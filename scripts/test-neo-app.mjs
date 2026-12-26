@@ -171,6 +171,8 @@ try {
 
         assert.match(source, /^import ViewportController\s+from '\.\/ViewportController\.mjs';/m);
         assert.match(source, /^\s*controller\s*:\s*ViewportController,/m);
+        assert.match(source, /\/\*\*\s*\* @member \{Object\} layout=.*\s+\* @reactive\s+\*\//);
+        assert.match(source, /\/\*\*\s*\* @member \{Object\[\]\} items\s+\* @reactive\s+\*\//);
         assert.match(logic, /^import Component\s+from '\.\.\/\.\.\/\.\.\/node_modules\/neo\.mjs\/src\/controller\/Component\.mjs';/m);
         assert.match(logic, /class ViewportController extends Component\b/);
         assert.match(logic, /className\s*:\s*'MyApp\.view\.ViewportController'/);
@@ -411,7 +413,13 @@ try {
 
         assert.deepEqual(Object.keys(devDependencies).sort(), [...FIRST_RUN].sort(), 'devDependencies hold what the first run imports');
 
-        for (const name of ['webpack', 'webpack-cli', 'terser', 'monaco-editor', 'mermaid', '@playwright/test', 'jsdoc-api']) {
+        assert.ok(devDependencies.acorn, 'both reactive-tag commands import the parser before the first build');
+
+        for (const name of ['jsdoc-api', 'webpack-hook-plugin']) {
+            assert.ok(!(name in devDependencies || name in neo.buildTools), `${name} left the engine`)
+        }
+
+        for (const name of ['webpack', 'webpack-cli', 'terser', 'monaco-editor', 'mermaid', '@playwright/test']) {
             assert.ok(neo.buildTools[name], `${name} stands with the build tools`)
         }
 

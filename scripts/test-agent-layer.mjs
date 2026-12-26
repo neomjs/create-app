@@ -49,6 +49,7 @@ try {
         assert.deepEqual(Object.keys(packageJson.devDependencies), [...Object.keys(packageJson.devDependencies)].sort(), 'devDependencies stay alphabetical');
         assert.deepEqual(Object.keys(packageJson.scripts), [...Object.keys(packageJson.scripts)].sort(), 'and so do the scripts');
         assert.equal(read(workspace, 'apps', 'myapp', 'neo-config.json').useAiClient, AI_CLIENT_ENVIRONMENT, 'the app connects to the Neural Link in development');
+        assert.equal(read(workspace, 'apps', 'myapp', 'neo-config.json').agentLights, true, 'the app shows who changed it');
         assert.equal(fs.readFileSync(path.join(workspace, 'CLAUDE.md'), 'utf-8'), '@AGENTS.md\n', 'and CLAUDE.md only imports AGENTS.md');
 
         // Project MCP configs start the published Neural Link package; nothing in a user's home is touched.
@@ -66,6 +67,7 @@ try {
         assert.equal(packageJson.scripts.prepare, undefined, 'no prepare');
         assert.equal(packageJson.devDependencies['neo-agent-skills'], undefined, 'no skills dependency');
         assert.equal(read(workspace, 'apps', 'myapp', 'neo-config.json').useAiClient, undefined, 'no Neural Link client');
+        assert.equal(read(workspace, 'apps', 'myapp', 'neo-config.json').agentLights, undefined, 'no agent lights');
         assert.ok(!fs.existsSync(path.join(workspace, 'CLAUDE.md')), 'no CLAUDE.md');
         assert.ok(!fs.existsSync(path.join(workspace, '.mcp.json')) && !fs.existsSync(path.join(workspace, '.codex')), 'and no MCP config');
     }

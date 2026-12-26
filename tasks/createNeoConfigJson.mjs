@@ -2,6 +2,7 @@ import {AI_CLIENT_ENVIRONMENT} from './createAgentLayer.mjs';
 
 export default {
     /**
+     * @summary Writes the app's boot settings. With the development client, each agent change lights up its component.
      * @param {String}   appName
      * @param {String}   folder
      * @param {Object}   fs
@@ -48,6 +49,7 @@ export default {
         }
 
         if (agent) {
+            neoConfig.agentLights = true;
             neoConfig.useAiClient = AI_CLIENT_ENVIRONMENT;
         }
 
