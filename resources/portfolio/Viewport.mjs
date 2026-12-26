@@ -20,10 +20,30 @@ const projects = profile.projects.map(({title, description, url}) => ({
  */
 class Viewport extends BaseViewport {
     static config = {
-        className    : '__APP_NAME__.view.Viewport',
-        cls          : ['portfolio-viewport'],
-        layout       : null,
+        /**
+         * @member {String} className='__APP_NAME__.view.Viewport'
+         * @protected
+         */
+        className: '__APP_NAME__.view.Viewport',
+        /**
+         * @member {String[]} cls=['portfolio-viewport']
+         * @reactive
+         */
+        cls: ['portfolio-viewport'],
+        /**
+         * @member {Object|null} layout=null
+         * @reactive
+         */
+        layout: null,
+        /**
+         * @member {Object} stateProvider
+         * @reactive
+         */
         stateProvider: {module: StateProvider, data: {scale: 1}},
+        /**
+         * @member {Object[]} items
+         * @reactive
+         */
         items: [{
             module: Component, tag: 'header', cls: ['portfolio-header'],
             vdom: {cn: [

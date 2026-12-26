@@ -107,7 +107,6 @@ export default {
                 "postcss-selector-parser"      : "^7.1.7",
                 "semver"                       : "^7.8.5",
                 "terser"                       : "^5.51.2",
-                "url"                          : "^0.11.4",
                 "webpack"                      : "^5.111.1",
                 "webpack-cli"                  : "^7.2.3",
                 "ws"                           : "^8.22.0"

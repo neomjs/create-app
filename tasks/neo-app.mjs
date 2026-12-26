@@ -69,7 +69,7 @@ program
     .version(packageJson.version)
     .option('-i, --info',                                   'print environment debug info')
     .option('-n, --app-name <name>',                        'name of your app in PascalCase', sanitizeInput)
-    .option('-m, --mainThreadAddons <names...>',             '"AmCharts", "AnalyticsByGoogle", "DragDrop", "HighlightJS", "LocalStorage", "MapboxGL", "Markdown", "Navigator", "ServiceWorker", "Siesta", "Stylesheet"', collectAddons)
+    .option('-m, --mainThreadAddons <names...>',             '"AmCharts", "AnalyticsByGoogle", "DragDrop", "HighlightJS", "LocalStorage", "MapboxGL", "Markdown", "Navigator", "ServiceWorker", "Stylesheet"', collectAddons)
     .option('-s, --start <name>',                           'start a web-server right after the build.', sanitizeInput, 'true')
     .addOption(new Option('-t, --themes <name>',            'theme class for your neo app, all or none').argParser(parseTheme))
     .addOption(new Option('-u, --useSharedWorkers <name>',  'use SharedWorkers').choices(['yes', 'no']).argParser(sanitizeInput))
