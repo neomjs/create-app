@@ -6,12 +6,13 @@ import {AGENT_SKILLS_RANGE, agentScripts} from './createAgentLayer.mjs';
  *
  * The two bundles `postinstall` builds need `esbuild`, `parse5` and `marked`. The development theme build
  * (`themes.mjs`) imports `autoprefixer`, `chalk`, `commander`, `cssnano`, `envinfo`, `fs-extra`, `inquirer` and
- * `postcss`. The engine's file server imports `commander`, and dev mode loads the icon font from `node_modules`.
+ * `postcss`. Both reactive-tag commands use the Engine's Acorn parser before the first build.
+ * The engine's file server imports `commander`, and dev mode loads the icon font from `node_modules`.
  * `scripts/check-engine-parity.mjs` fails when a name here is missing from the list.
  * @member {Set<String>}
  */
 export const FIRST_RUN = new Set([
-    '@fortawesome/fontawesome-free', 'autoprefixer', 'chalk', 'commander', 'cssnano', 'envinfo', 'esbuild', 'fs-extra',
+    '@fortawesome/fontawesome-free', 'acorn', 'autoprefixer', 'chalk', 'commander', 'cssnano', 'envinfo', 'esbuild', 'fs-extra',
     'inquirer', 'marked', 'parse5', 'postcss'
 ]);
 
@@ -78,7 +79,7 @@ export default {
                 "watch-themes"       : "node ./node_modules/neo.mjs/buildScripts/helpers/watchThemes.mjs"
             },
             dependencies: {
-                "neo.mjs": "^14.2.0"
+                "neo.mjs": "^14.3.0"
             },
             devDependencies: {
                 "@fortawesome/fontawesome-free": "^7.3.1",
@@ -96,11 +97,10 @@ export default {
                 "gray-matter"                  : "^4.0.3",
                 "highlight.js"                 : "^11.12.0",
                 "html-minifier-terser"         : "^7.2.0",
-                "inquirer"                     : "^14.2.3",
-                "jsdoc-api"                    : "^9.3.6",
+                "inquirer"                     : "^16.0.0",
                 "js-yaml"                      : "^5.4.3",
                 "marked"                       : "^18.1.0",
-                "mermaid"                      : "^12.1.0",
+                "mermaid"                      : "^13.0.0",
                 "monaco-editor"                : "0.58.0",
                 "parse5"                       : "^8.0.1",
                 "postcss"                      : "^8.5.29",
@@ -110,15 +110,13 @@ export default {
                 "url"                          : "^0.11.4",
                 "webpack"                      : "^5.111.1",
                 "webpack-cli"                  : "^7.2.3",
-                "webpack-hook-plugin"          : "^1.0.7",
                 "ws"                           : "^8.22.0"
             },
             // npm reads overrides only in the root project, so the engine's floors reach the app's own install
             // through this copy alone. check-engine-parity.mjs keeps it equal to the pinned release's.
             overrides: {
-                "gray-matter": {"js-yaml": "^3.15.2"},
-                "katex"      : "^0.18.2",
-                "lodash-es"  : "^4.18.0"
+                "dompurify"  : "^3.5.0",
+                "gray-matter": {"js-yaml": "^3.15.2"}
             }
         };
 
