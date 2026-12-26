@@ -23,8 +23,37 @@ No worries, you don't need to be a guru, ninja or rockstar to support the projec
     1.  Please ***always*** create a new issue inside our <a href="../../issues">Issues Tracker</a> first and wait for approval.
         This ensures that your idea fits the scope of the project and makes it less likely to get a rejected PR.
         We will do our best to reply to new tickets within 7d max. In case we don't, feel free to bump the ticket.
-    2.  In case you want to work on an existing ticket, please add a comment there are get the ticket assigned to you.
-        Otherwise multiple contributors could work on the same item in parallel.
+    2.  **Claim before you start (fair 24-hour claim policy).** To work on an existing ticket, comment `/claim` there.
+        On curated issues (`good first issue` and `help wanted`), priority belongs to the **first valid eligible claim
+        comment** within the issue's current reopen epoch (if a non-claim comment is later edited into a claim, the edit
+        timestamp governs — never the earlier creation time). Assignment records custody without resetting or extending
+        the clock, so delayed bot or maintainer assignment never strips claimant priority. On uncurated issues (without
+        `good first issue` or `help wanted`), a maintainer decides scope and assignment first: commenting `/claim` on an
+        open, unassigned uncurated issue receives one automatic note explaining this and pointing to immediately
+        claimable curated issues, with zero assignment.
+        You can hold one open curated claim in this repository, or two once you have five merged pull requests across
+        the public `neomjs` repositories. A denied claim starts no reservation (and freeing a slot never retroactively
+        activates it); comment `/claim` again once the issue or a slot becomes free.
+        **24-hour window and protected delivery:** A claim reserves the issue for **24 hours** from your claim comment's
+        effective timestamp to open a **substantive, ready-for-review, same-scope pull request** linked to the issue (a
+        draft must contain substantive work and be marked ready for review and linked before the 24-hour deadline). Once
+        opened on time, your priority stays **protected through CI, reviewer, and merge waits** — time waiting on
+        maintainers or runners never counts against your clock. When a team reviewer requests changes
+        (`CHANGES_REQUESTED`), a new **24-hour response window** starts from the review submission and renews only on
+        each **substantive file-changing commit**; plain comments, comment edits, and empty or no-op pushes never renew
+        a claim or response window. Finite explicit maintainer extensions (`/extend-claim @user until <ISO-8601>`) are
+        exceptional and honored when explicitly recorded. Pre-activation claims accepted under the prior 3-day policy
+        (before `2026-12-26T10:00:00Z` UTC or explicitly promised 3 days by an earlier bot reply) keep their originally
+        promised 3-day terms and are not retroactively displaced.
+        If your plans change sooner, comment `/unclaim` (or "please unassign me") on the ticket to release the claim
+        cleanly. Please avoid opening speculative unclaimed pull requests on reserved issues: speculative PRs do not win
+        by review speed. After an unprotected claim expires or is explicitly withdrawn without timely qualifying
+        delivery, review custody and assignment pass to the oldest eligible, substantive, ready-for-review, same-scope
+        competing pull request (`created_at` / ID first) with transparent, non-coercive notices to both authors — never
+        automatic merge or automatic closure, and normal standing, independent review, and CI still apply.
+        For the full canonical policy, see the
+        [Neo.mjs Contributing Guide](https://github.com/neomjs/neo/blob/dev/CONTRIBUTING.md#3--contribute-to-the-neomjs-code-base)
+        and [ADR 0043](https://github.com/neomjs/neo-agent-brain/blob/dev/learn/agentos/decisions/0043-capacity-aware-runway-reviewer-routing-and-fair-claims.md).
     3.  Please make sure that pull requests are always related to an issue inside our <a href="../../issues">Issues Tracker</a>.
     4.  Please create PRs for the dev branch and not for master.
     5.  Please do not copy code from other frameworks. So far, the entire neo.mjs code base is written from scratch.
