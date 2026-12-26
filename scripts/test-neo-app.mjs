@@ -210,6 +210,19 @@ try {
             assert.ok(exists(workspace, file), `portfolio CLI output includes ${file}`)
         }
 
+        const portfolioView  = path.join(root, workspace, 'apps/studioportfolio/view/Viewport.mjs'),
+              portfolioCheck = spawnSync(process.execPath, ['--check', portfolioView], {encoding: 'utf8'});
+
+        assert.equal(portfolioCheck.status, 0, portfolioCheck.stderr);
+
+        const portfolioSource = fs.readFileSync(portfolioView, 'utf8');
+
+        assert.match(portfolioSource, /\/\*\*\s*\* @member \{String\} className='StudioPortfolio\.view\.Viewport'\s+\* @protected\s+\*\//);
+        assert.match(portfolioSource, /\/\*\*\s*\* @member \{String\[\]\} cls=.*\s+\* @reactive\s+\*\//);
+        assert.match(portfolioSource, /\/\*\*\s*\* @member \{Object\|null\} layout=null\s+\* @reactive\s+\*\//);
+        assert.match(portfolioSource, /\/\*\*\s*\* @member \{Object\} stateProvider\s+\* @reactive\s+\*\//);
+        assert.match(portfolioSource, /\/\*\*\s*\* @member \{Object\[\]\} items\s+\* @reactive\s+\*\//);
+
         assert.match(fs.readFileSync(path.join(root, workspace, 'index.html'), 'utf8'), /href="\.\/apps\/studioportfolio\/"/);
         assert.equal(exists(workspace, 'apps/studioportfolio/view/ViewportController.mjs'), false);
         const readme = path.join(root, workspace, 'README.md');
@@ -415,7 +428,7 @@ try {
 
         assert.ok(devDependencies.acorn, 'both reactive-tag commands import the parser before the first build');
 
-        for (const name of ['jsdoc-api', 'webpack-hook-plugin']) {
+        for (const name of ['jsdoc-api', 'url', 'webpack-hook-plugin']) {
             assert.ok(!(name in devDependencies || name in neo.buildTools), `${name} left the engine`)
         }
 

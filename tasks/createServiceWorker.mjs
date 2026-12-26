@@ -23,7 +23,7 @@ export default {
             "         */",
             "        singleton: true,",
             "        /**",
-            "         * @member {String} version='1.0.0'",
+            "         * @member {String} version='0.1.0'",
             "         */",
             "        version: '0.1.0'",
             "    }",

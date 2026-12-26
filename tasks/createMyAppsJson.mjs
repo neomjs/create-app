@@ -5,7 +5,7 @@ export default {
         let appsJson;
 
         if (fs.existsSync(filePath)) {
-            appsJson = JSON.parse(fs.readFileSync(filePath), 'utf8');
+            appsJson = JSON.parse(fs.readFileSync(filePath, 'utf8'));
         } else {
             fs.mkdirSync(path.join(folder, 'buildScripts'), {recursive: true});
 
