@@ -3,13 +3,16 @@
 name: Claim responder
 
 permissions:
+  actions: write       # the nested evaluator can release a held run after admission
   checks: read         # pull request check-run rollup state for competing-PR blocked detection
-  contents: read       # the four rule modules, read from neomjs/neo at the pinned SHA through the contents API
+  contents: read       # the shared modules at the defining workflow revision
   issues: write        # auto-assignment and release notices on curated issues
   pull-requests: write # overlap and residual-scope notices on pull requests
   statuses: read       # commit status rollup state for competing-PR blocked detection
 
 on:
+  schedule:
+    - cron: '17 */6 * * *'
   issues:
     types: [opened]
   issue_comment:
@@ -20,7 +23,13 @@ on:
 jobs:
   respond:
     if: >-
-      (
+      github.event_name == 'schedule' || (
+        github.event_name == 'issue_comment' &&
+        github.event.issue.pull_request &&
+        github.event.comment.user.type == 'User' &&
+        github.event.comment.user.id == github.event.issue.user.id &&
+        contains(github.event.comment.body, '/claim')
+      ) || (
         github.event_name == 'issues' &&
         github.event.action == 'opened' &&
         github.event.issue.state == 'open' &&
@@ -50,4 +59,4 @@ jobs:
           !contains(fromJSON('["COLLABORATOR","MEMBER","OWNER"]'), github.event.pull_request.author_association)
         )
       )
-    uses: neomjs/neo/.github/workflows/claim-responder.yml@3aa53fba50291d5394a6d632b5d27da0e6bd7b10
+    uses: neomjs/neo/.github/workflows/claim-responder.yml@e148d02139d389844896389746debe921e3516e4
