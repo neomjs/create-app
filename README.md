@@ -101,6 +101,15 @@ Add it to a workspace you already have (it changes nothing else, and keeps an ex
 Opt into standalone cross-harness persistent memory (`neo-memory-core`):
 > npx neo-app --memory
 
+### Workspace health diagnostics
+Check an existing workspace without changing any file:
+> npx neo-app --doctor -w workspace
+
+The doctor verifies the Node.js/npm versions, the installed `neo.mjs` and dependency parity, `resources/theme-map.json`, the `parse5`/`marked` browser bundles, `buildScripts/myApps.json`, and (when the coding-agent layer is enabled) `AGENTS.md`, `.agents/skills/`, and the MCP configs. It exits `0` when every check passes or warns and `1` when any check fails, printing a concrete fix command for each failure.
+
+For coding agents, print the report as JSON (`{ ok, workspace, checks: [{ id, status, message, fix? }] }`):
+> npx neo-app --doctor -w workspace --json
+
 ## Starting a local web-server
 By default, npx neo-app starts the engine's file server right after the build, and a new browser tab opens on your app.
 

@@ -18,6 +18,7 @@ import createSrcFolder                         from './createSrcFolder.mjs';
 import createServiceWorker                     from './createServiceWorker.mjs';
 import createViewport                          from './createViewport.mjs';
 import createViewportController                from './createViewportController.mjs';
+import {formatReport, runDoctor}               from './doctor.mjs';
 import envinfo                                 from 'envinfo';
 import fs                                      from 'fs-extra';
 import os                                      from 'os';
@@ -77,6 +78,8 @@ program
     .option('-w, --workspace <name>',                       'name of the project root folder', sanitizeInput)
     .addOption(new Option('--template <starter>', 'generate a starter instead of the default app').choices(['portfolio']))
     .option('--docs',                                       'add the API docs of the engine and your own classes; their data comes from `npm run generate-docs-json`')
+    .option('--doctor',                                     'check the health of the workspace named by -w (default .) and exit')
+    .option('--json',                                       'with --doctor, print the report as JSON')
     .option('--no-agent',                                   'skip the coding-agent layer (AGENTS.md, CLAUDE.md, the app skills, the Neural Link in development)')
     .option('--agent-only',                                 'add the coding-agent layer to the existing workspace named by -w, then exit')
     .addOption(new Option('--memory [value]',              'configure standalone neo-memory-core MCP server ("yes", "no")').choices(['yes', 'no']).default('no').preset('yes').argParser(value => {
@@ -97,7 +100,7 @@ const
     programOpts = program.opts(),
     useMemory   = resolveUseMemory(programOpts.memory);
 
-if (programOpts.template === 'portfolio' && !programOpts.info) {
+if (programOpts.template === 'portfolio' && !programOpts.info && !programOpts.doctor) {
     if (programOpts.agentOnly) program.error('--template creates a new workspace; --agent-only updates an existing one.');
     programOpts.workspace        ??= 'portfolio';
     programOpts.appName          ??= 'Portfolio';
@@ -114,7 +117,12 @@ if (programOpts.template === 'portfolio' && !programOpts.info) {
     }
 }
 
-if (programOpts.info) {
+if (programOpts.doctor) {
+    const report = runDoctor(path.resolve(cwd, programOpts.workspace ?? '.'));
+
+    console.log(programOpts.json ? JSON.stringify(report, null, 2) : formatReport(report));
+    process.exit(report.ok ? 0 : 1);
+} else if (programOpts.info) {
     console.log(chalk.bold('\nEnvironment Info:'));
     console.log(`\n  current version of ${packageJson.name}: ${packageJson.version}`);
     console.log(`  running from ${__dirname}`);
