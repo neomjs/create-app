@@ -86,16 +86,23 @@ If an answer is missing, the generator lists the required options before creatin
 The portfolio starter supplies its own defaults.
 
 ### Coding agents
-Every new workspace is ready for a coding agent such as Claude Code or Codex:
-- `AGENTS.md` (and a `CLAUDE.md` that imports it) explains how the engine works and where its source, guides and examples live in the workspace;
+Every new workspace is ready for a coding agent:
+- `AGENTS.md` explains how the engine works and where its source, guides and examples live in the workspace. `CLAUDE.md` and `GEMINI.md` import it for harnesses that read those file names.
 - the `neo-app-authoring` and `neural-link` skills are linked into `.agents/skills/` and `.claude/skills/` by the workspace's own `npm install`;
 - each app's `neo-config.json` sets `useAiClient: "development"`, so the app connects to the Neural Link while you build it;
-- `.mcp.json` (Claude Code) and `.codex/config.toml` (Codex) start the Neural Link MCP server from npm (`npx -y neo-neural-link`). Your client asks once before it trusts a project's servers.
+- project MCP configs start the Neural Link MCP server from npm (`npx -y neo-neural-link`). Your client asks once before it trusts a project's servers.
+
+Supported harness configs:
+- Claude Code: `CLAUDE.md`, `.mcp.json`
+- Codex: `.codex/config.toml`
+- Gemini CLI / Antigravity: `GEMINI.md`
+- VS Code Copilot: `.vscode/mcp.json`
+- Cursor: `.cursor/mcp.json`
 
 Leave all of that out:
 > npx neo-app --no-agent
 
-Add it to a workspace you already have (it changes nothing else, and keeps an existing `AGENTS.md` or `CLAUDE.md`):
+Add it to a workspace you already have (it changes nothing else, and keeps an existing `AGENTS.md`, `CLAUDE.md`, or `GEMINI.md`):
 > npx neo-app --agent-only -w workspace
 
 Opt into standalone cross-harness persistent memory (`neo-memory-core`):

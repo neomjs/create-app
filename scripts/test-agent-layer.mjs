@@ -32,6 +32,7 @@ const
         createNeoConfigJson.init('MyApp', appPath, fs, ['DragDrop', 'Navigator', 'Stylesheet'], os, path, ['all'], 'no', 'no', agent);
         if (agent) {
             createAgentLayer.writeClaudeMd(workspace, fs, path);
+            createAgentLayer.writeGeminiMd(workspace, fs, path);
             createAgentLayer.writeMcpConfigs(workspace, fs, path);
         }
 
@@ -51,12 +52,17 @@ try {
         assert.equal(read(workspace, 'apps', 'myapp', 'neo-config.json').useAiClient, AI_CLIENT_ENVIRONMENT, 'the app connects to the Neural Link in development');
         assert.equal(read(workspace, 'apps', 'myapp', 'neo-config.json').agentLights, true, 'the app shows who changed it');
         assert.equal(fs.readFileSync(path.join(workspace, 'CLAUDE.md'), 'utf-8'), '@AGENTS.md\n', 'and CLAUDE.md only imports AGENTS.md');
+        assert.equal(fs.readFileSync(path.join(workspace, 'GEMINI.md'), 'utf-8'), '@AGENTS.md\n', 'and GEMINI.md only imports AGENTS.md');
 
         // Project MCP configs start the published Neural Link package; nothing in a user's home is touched.
         assert.deepEqual(read(workspace, '.mcp.json'), {mcpServers: {'neural-link': {command: 'npx', args: ['-y', NEURAL_LINK_PACKAGE]}}},
             'Claude Code starts the Neural Link from npm');
         assert.equal(fs.readFileSync(path.join(workspace, '.codex', 'config.toml'), 'utf-8'),
             `[mcp_servers.neural-link]\ncommand = "npx"\nargs    = ["-y", "${NEURAL_LINK_PACKAGE}"]\n`, 'and so does Codex');
+        assert.deepEqual(read(workspace, '.vscode', 'mcp.json'), {servers: {'neural-link': {type: 'stdio', command: 'npx', args: ['-y', NEURAL_LINK_PACKAGE]}}},
+            'VS Code starts the Neural Link from npm');
+        assert.deepEqual(read(workspace, '.cursor', 'mcp.json'), {mcpServers: {'neural-link': {command: 'npx', args: ['-y', NEURAL_LINK_PACKAGE]}}},
+            'Cursor starts the Neural Link from npm');
     }
 
     // ── --no-agent writes none of it ─────────────────────────────────────────────────────────────
@@ -69,7 +75,9 @@ try {
         assert.equal(read(workspace, 'apps', 'myapp', 'neo-config.json').useAiClient, undefined, 'no Neural Link client');
         assert.equal(read(workspace, 'apps', 'myapp', 'neo-config.json').agentLights, undefined, 'no agent lights');
         assert.ok(!fs.existsSync(path.join(workspace, 'CLAUDE.md')), 'no CLAUDE.md');
+        assert.ok(!fs.existsSync(path.join(workspace, 'GEMINI.md')), 'no GEMINI.md');
         assert.ok(!fs.existsSync(path.join(workspace, '.mcp.json')) && !fs.existsSync(path.join(workspace, '.codex')), 'and no MCP config');
+        assert.ok(!fs.existsSync(path.join(workspace, '.vscode', 'mcp.json')) && !fs.existsSync(path.join(workspace, '.cursor', 'mcp.json')), 'and no IDE MCP config');
     }
 
     // ── --agent-only adds the layer to an existing workspace, and only once ──────────────────────
@@ -80,13 +88,38 @@ try {
         fs.mkdirSync(other, {recursive: true});
         fs.writeFileSync(path.join(other, 'neo-config.json'), JSON.stringify({useAiClient: false}, null, 4));
         fs.writeFileSync(path.join(workspace, 'README.md'), 'mine\n');
-        fs.writeFileSync(path.join(workspace, '.mcp.json'), '{"mcpServers": {}}\n');
+        fs.writeFileSync(path.join(workspace, '.mcp.json'), '{"mcpServers": {"custom": {"command": "npx", "args": ["-y", "custom"]}}}\n');
+        fs.mkdirSync(path.join(workspace, '.vscode'), {recursive: true});
+        fs.mkdirSync(path.join(workspace, '.cursor'), {recursive: true});
+        fs.writeFileSync(path.join(workspace, '.vscode/mcp.json'), '{\n  "servers": {\n    "custom": {\n      "type": "stdio",\n      "command": "npx",\n      "args": ["-y", "custom"]\n    }\n  }\n}\n');
+        fs.writeFileSync(path.join(workspace, '.cursor/mcp.json'), '{"mcpServers": {"custom": {"command": "npx", "args": ["-y", "custom"]}}}\n');
+        fs.writeFileSync(path.join(workspace, 'GEMINI.md'), '# custom gemini\n');
 
         const changed = createAgentLayer.addToWorkspace(workspace, fs, os, path);
 
-        assert.deepEqual(changed.sort(), ['.codex/config.toml', 'CLAUDE.md', path.join('apps', 'myapp', 'neo-config.json'), 'package.json'].sort(),
-            'it changes the package and the app without the switch, and adds CLAUDE.md and the Codex config');
-        assert.equal(fs.readFileSync(path.join(workspace, '.mcp.json'), 'utf-8'), '{"mcpServers": {}}\n', 'a workspace\'s own .mcp.json is never overwritten');
+        assert.deepEqual(changed.sort(), [
+            '.codex/config.toml',
+            '.cursor/mcp.json',
+            '.mcp.json',
+            '.vscode/mcp.json',
+            'CLAUDE.md',
+            path.join('apps', 'myapp', 'neo-config.json'),
+            'package.json'
+        ].sort(),
+            'it changes the package and the app without the switch, and adds missing harness files/config entries');
+        assert.deepEqual(read(workspace, '.mcp.json').mcpServers, {
+            custom       : {command: 'npx', args: ['-y', 'custom']},
+            'neural-link': {command: 'npx', args: ['-y', NEURAL_LINK_PACKAGE]}
+        }, 'an existing .mcp.json keeps its servers and gains neural-link');
+        assert.deepEqual(read(workspace, '.vscode', 'mcp.json').servers, {
+            custom       : {type: 'stdio', command: 'npx', args: ['-y', 'custom']},
+            'neural-link': {type: 'stdio', command: 'npx', args: ['-y', NEURAL_LINK_PACKAGE]}
+        }, 'an existing VS Code config keeps its servers and gains neural-link');
+        assert.deepEqual(read(workspace, '.cursor', 'mcp.json').mcpServers, {
+            custom       : {command: 'npx', args: ['-y', 'custom']},
+            'neural-link': {command: 'npx', args: ['-y', NEURAL_LINK_PACKAGE]}
+        }, 'an existing Cursor config keeps its servers and gains neural-link');
+        assert.equal(fs.readFileSync(path.join(workspace, 'GEMINI.md'), 'utf-8'), '# custom gemini\n', 'an existing GEMINI.md is never overwritten');
         assert.equal(read(other, 'neo-config.json').useAiClient, false, 'an app that already sets useAiClient keeps its choice');
         assert.equal(fs.readFileSync(path.join(workspace, 'README.md'), 'utf-8'), 'mine\n', 'and no other file changes');
         assert.deepEqual(createAgentLayer.addToWorkspace(workspace, fs, os, path), [], 'a second run changes nothing');
@@ -145,6 +178,18 @@ try {
             `[mcp_servers.neural-link]\ncommand = "npx"\nargs    = ["-y", "${NEURAL_LINK_PACKAGE}"]\n\n` +
             `[mcp_servers.memory-core]\ncommand = "npx"\nargs    = ["-y", "${MEMORY_CORE_PACKAGE}", "--workspace", "myapp"]\n`
         );
+        assert.deepEqual(read(workspace, '.vscode', 'mcp.json'), {
+            servers: {
+                'neural-link': {type: 'stdio', command: 'npx', args: ['-y', NEURAL_LINK_PACKAGE]},
+                'memory-core': {type: 'stdio', command: 'npx', args: ['-y', MEMORY_CORE_PACKAGE, '--workspace', 'myapp']}
+            }
+        });
+        assert.deepEqual(read(workspace, '.cursor', 'mcp.json'), {
+            mcpServers: {
+                'neural-link': {command: 'npx', args: ['-y', NEURAL_LINK_PACKAGE]},
+                'memory-core': {command: 'npx', args: ['-y', MEMORY_CORE_PACKAGE, '--workspace', 'myapp']}
+            }
+        });
 
         const spawnStub = (targetDir) => () => {
             fs.writeFileSync(path.join(targetDir, 'AGENTS.md'), '# AGENTS\n');
@@ -170,11 +215,21 @@ try {
         fs.mkdirSync(path.join(existingWorkspace, 'apps', 'demo'), {recursive: true});
         createPackageJson.init('ExistingApp', existingWorkspace, fs, os, path, false);
         const changed = createAgentLayer.addToWorkspace(existingWorkspace, fs, os, path, {useMemory: true});
-        assert.ok(changed.includes('.mcp.json') && changed.includes('.codex/config.toml'));
+        assert.ok(changed.includes('.mcp.json') && changed.includes('.codex/config.toml') && changed.includes('.vscode/mcp.json') && changed.includes('.cursor/mcp.json') && changed.includes('GEMINI.md'));
         assert.deepEqual(read(existingWorkspace, '.mcp.json').mcpServers['memory-core'], {
             command: 'npx',
             args   : ['-y', MEMORY_CORE_PACKAGE, '--workspace', 'existingapp']
         });
+        assert.deepEqual(read(existingWorkspace, '.vscode', 'mcp.json').servers['memory-core'], {
+            type   : 'stdio',
+            command: 'npx',
+            args   : ['-y', MEMORY_CORE_PACKAGE, '--workspace', 'existingapp']
+        });
+        assert.deepEqual(read(existingWorkspace, '.cursor', 'mcp.json').mcpServers['memory-core'], {
+            command: 'npx',
+            args   : ['-y', MEMORY_CORE_PACKAGE, '--workspace', 'existingapp']
+        });
+        assert.equal(fs.readFileSync(path.join(existingWorkspace, 'GEMINI.md'), 'utf-8'), '@AGENTS.md\n');
 
         // Upgrading a workspace that already has the agent layer adds memory-core idempotently.
         const upgradeWs   = scaffold('upgrade-existing-layer', true);
@@ -182,6 +237,20 @@ try {
         initialMcp.mcpServers.custom = {command: 'npx', args: ['-y', 'custom-mcp']};
         fs.writeFileSync(path.join(upgradeWs, '.mcp.json'), JSON.stringify(initialMcp, null, 4) + '\n');
         fs.appendFileSync(path.join(upgradeWs, '.codex', 'config.toml'), '\n[mcp_servers.custom]\ncommand = "npx"\nargs    = ["-y", "custom-mcp"]\n');
+        fs.mkdirSync(path.join(upgradeWs, '.vscode'), {recursive: true});
+        fs.mkdirSync(path.join(upgradeWs, '.cursor'), {recursive: true});
+        fs.writeFileSync(path.join(upgradeWs, '.vscode/mcp.json'), JSON.stringify({
+            servers: {
+                'neural-link': {type: 'stdio', command: 'npx', args: ['-y', NEURAL_LINK_PACKAGE]},
+                custom       : {type: 'stdio', command: 'npx', args: ['-y', 'custom-mcp']}
+            }
+        }, null, 4) + '\n');
+        fs.writeFileSync(path.join(upgradeWs, '.cursor/mcp.json'), JSON.stringify({
+            mcpServers: {
+                'neural-link': {command: 'npx', args: ['-y', NEURAL_LINK_PACKAGE]},
+                custom       : {command: 'npx', args: ['-y', 'custom-mcp']}
+            }
+        }, null, 4) + '\n');
         fs.writeFileSync(path.join(upgradeWs, 'AGENTS.md'), '# AGENTS\n\nCustom rule.\n');
 
         assert.deepEqual(createAgentLayer.addToWorkspace(upgradeWs, fs, os, path, {useMemory: false}), []);
@@ -190,7 +259,7 @@ try {
         }, 'npx', {useMemory: false}), false);
 
         const upgradeChanged = createAgentLayer.addToWorkspace(upgradeWs, fs, os, path, {useMemory: true});
-        assert.deepEqual(upgradeChanged.sort(), ['.codex/config.toml', '.mcp.json']);
+        assert.deepEqual(upgradeChanged.sort(), ['.codex/config.toml', '.cursor/mcp.json', '.mcp.json', '.vscode/mcp.json']);
         assert.deepEqual(read(upgradeWs, '.mcp.json').mcpServers, {
             'neural-link': {command: 'npx', args: ['-y', NEURAL_LINK_PACKAGE]},
             custom       : {command: 'npx', args: ['-y', 'custom-mcp']},
@@ -202,6 +271,16 @@ try {
             '[mcp_servers.custom]\ncommand = "npx"\nargs    = ["-y", "custom-mcp"]\n\n' +
             `[mcp_servers.memory-core]\ncommand = "npx"\nargs    = ["-y", "${MEMORY_CORE_PACKAGE}", "--workspace", "myapp"]\n`
         );
+        assert.deepEqual(read(upgradeWs, '.vscode', 'mcp.json').servers, {
+            'neural-link': {type: 'stdio', command: 'npx', args: ['-y', NEURAL_LINK_PACKAGE]},
+            custom       : {type: 'stdio', command: 'npx', args: ['-y', 'custom-mcp']},
+            'memory-core': {type: 'stdio', command: 'npx', args: ['-y', MEMORY_CORE_PACKAGE, '--workspace', 'myapp']}
+        });
+        assert.deepEqual(read(upgradeWs, '.cursor', 'mcp.json').mcpServers, {
+            'neural-link': {command: 'npx', args: ['-y', NEURAL_LINK_PACKAGE]},
+            custom       : {command: 'npx', args: ['-y', 'custom-mcp']},
+            'memory-core': {command: 'npx', args: ['-y', MEMORY_CORE_PACKAGE, '--workspace', 'myapp']}
+        });
         assert.equal(createAgentLayer.generateAgentsMd(upgradeWs, fs, path, () => {
             throw new Error('must not regenerate existing AGENTS.md');
         }, 'npx', {useMemory: true}), true);
@@ -210,12 +289,16 @@ try {
 
         const snapshotMcp    = fs.readFileSync(path.join(upgradeWs, '.mcp.json'), 'utf-8');
         const snapshotCodex  = fs.readFileSync(path.join(upgradeWs, '.codex', 'config.toml'), 'utf-8');
+        const snapshotVscode = fs.readFileSync(path.join(upgradeWs, '.vscode', 'mcp.json'), 'utf-8');
+        const snapshotCursor = fs.readFileSync(path.join(upgradeWs, '.cursor', 'mcp.json'), 'utf-8');
         assert.deepEqual(createAgentLayer.addToWorkspace(upgradeWs, fs, os, path, {useMemory: true}), []);
         assert.equal(createAgentLayer.generateAgentsMd(upgradeWs, fs, path, () => {
             throw new Error('must not regenerate existing AGENTS.md');
         }, 'npx', {useMemory: true}), false);
         assert.equal(fs.readFileSync(path.join(upgradeWs, '.mcp.json'), 'utf-8'), snapshotMcp);
         assert.equal(fs.readFileSync(path.join(upgradeWs, '.codex', 'config.toml'), 'utf-8'), snapshotCodex);
+        assert.equal(fs.readFileSync(path.join(upgradeWs, '.vscode', 'mcp.json'), 'utf-8'), snapshotVscode);
+        assert.equal(fs.readFileSync(path.join(upgradeWs, '.cursor', 'mcp.json'), 'utf-8'), snapshotCursor);
         assert.equal(fs.readFileSync(path.join(upgradeWs, 'AGENTS.md'), 'utf-8'), upgradedAgents);
     }
 } finally {

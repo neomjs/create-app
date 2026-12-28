@@ -291,6 +291,7 @@ if (programOpts.info) {
 
             if (useAgent) {
                 createAgentLayer.writeClaudeMd(workspace, fs, path);
+                createAgentLayer.writeGeminiMd(workspace, fs, path);
                 createAgentLayer.writeMcpConfigs(workspace, fs, path, {appName, useMemory});
             }
 
