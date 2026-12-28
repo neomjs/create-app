@@ -85,6 +85,11 @@ npx neo-app -w workspace -n MyApp -t all -u no -s false
 If an answer is missing, the generator lists the required options before creating the workspace.
 The portfolio starter supplies its own defaults.
 
+List the registered starter templates and their default flags:
+> npx neo-app --list-templates
+
+Add `--json` for machine-readable output.
+
 ### Coding agents
 Every new workspace is ready for a coding agent such as Claude Code or Codex:
 - `AGENTS.md` (and a `CLAUDE.md` that imports it) explains how the engine works and where its source, guides and examples live in the workspace;

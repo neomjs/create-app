@@ -11,13 +11,15 @@ import createIndexHtml                         from './createIndexHtml.mjs';
 import createMyAppsJson                        from './createMyAppsJson.mjs';
 import createNeoConfigJson                     from './createNeoConfigJson.mjs';
 import createPackageJson                       from './createPackageJson.mjs';
-import createPortfolio                         from './createPortfolio.mjs';
 import createCssResources                      from './createCssResources.mjs';
 import createServerScript                      from './createServerScript.mjs';
 import createSrcFolder                         from './createSrcFolder.mjs';
 import createServiceWorker                     from './createServiceWorker.mjs';
 import createViewport                          from './createViewport.mjs';
 import createViewportController                from './createViewportController.mjs';
+import {applyTemplateDefaults,
+        getTemplate,
+        listTemplates}                         from './templates/registry.mjs';
 import envinfo                                 from 'envinfo';
 import fs                                      from 'fs-extra';
 import os                                      from 'os';
@@ -75,7 +77,9 @@ program
     .addOption(new Option('-u, --useSharedWorkers <name>',  'use SharedWorkers').choices(['yes', 'no']).argParser(sanitizeInput))
     .addOption(new Option('-v, --useServiceWorker <value>', 'use ServiceWorker').choices(['yes', 'no']).argParser(sanitizeInput))
     .option('-w, --workspace <name>',                       'name of the project root folder', sanitizeInput)
-    .addOption(new Option('--template <starter>', 'generate a starter instead of the default app').choices(['portfolio']))
+    .addOption(new Option('--template <starter>', 'generate a starter instead of the default app').choices(listTemplates().map(template => template.name)))
+    .option('--list-templates',                            'list the registered starter templates and exit')
+    .option('--json',                                       'print --list-templates output as JSON')
     .option('--docs',                                       'add the API docs of the engine and your own classes; their data comes from `npm run generate-docs-json`')
     .option('--no-agent',                                   'skip the coding-agent layer (AGENTS.md, CLAUDE.md, the app skills, the Neural Link in development)')
     .option('--agent-only',                                 'add the coding-agent layer to the existing workspace named by -w, then exit')
@@ -97,12 +101,26 @@ const
     programOpts = program.opts(),
     useMemory   = resolveUseMemory(programOpts.memory);
 
-if (programOpts.template === 'portfolio' && !programOpts.info) {
+if (programOpts.listTemplates) {
+    const templates = listTemplates();
+
+    if (programOpts.json) {
+        console.log(JSON.stringify(templates.map(({name, summary, defaults}) => ({name, summary, defaults})), null, 2));
+    } else {
+        for (const {name, summary, defaults} of templates) {
+            const flags = Object.entries(defaults).map(([key, value]) => `--${key} ${value}`).join(' ');
+            console.log(`${name}: ${summary}\n  defaults: ${flags}`);
+        }
+    }
+
+    process.exit(0);
+}
+
+const selectedTemplate = programOpts.template ? getTemplate(programOpts.template) : null;
+
+if (selectedTemplate && !programOpts.info) {
     if (programOpts.agentOnly) program.error('--template creates a new workspace; --agent-only updates an existing one.');
-    programOpts.workspace        ??= 'portfolio';
-    programOpts.appName          ??= 'Portfolio';
-    programOpts.useSharedWorkers ??= 'no';
-    programOpts.themes           ??= 'neo-theme-neo-light';
+    applyTemplateDefaults(selectedTemplate, programOpts);
 
     if (!/^[A-Za-z][A-Za-z0-9]*$/.test(programOpts.appName)) {
         program.error('Choose an app name containing letters and digits, starting with a letter (for example MyPortfolio).');
@@ -110,7 +128,7 @@ if (programOpts.template === 'portfolio' && !programOpts.info) {
 
     if (fs.existsSync(programOpts.workspace) && (!fs.statSync(programOpts.workspace).isDirectory() ||
         fs.readdirSync(programOpts.workspace).some(name => !['.git', 'node_modules'].includes(name)))) {
-        program.error('Choose an empty workspace folder for the portfolio starter.');
+        program.error(`Choose an empty workspace folder for the ${selectedTemplate.name} starter.`);
     }
 }
 
@@ -269,8 +287,8 @@ if (programOpts.info) {
             if (!existingWorkspace || !fs.existsSync(path.join(workspace, '.gitignore'))) {
                 createGitignore.init(workspace, fs, os, path);
             }
-            if (programOpts.template === 'portfolio') {
-                createPortfolio(appName, workspace, appPath);
+            if (selectedTemplate) {
+                selectedTemplate.generate(appName, workspace, appPath);
             } else {
                 createIndexHtml.init(appName, appPath, fs, os, path);
                 createViewport.init(appName, appPath, fs, os, path);
