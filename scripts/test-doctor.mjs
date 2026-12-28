@@ -222,6 +222,106 @@ try {
         assert.equal(check(report, 'env.node').status, 'fail');
         assert.ok(check(report, 'env.node').fix);
     }
+
+    // ── TOML validation accepts valid quoted keys and rejects malformed TOML ─────────────────────
+    {
+        const workspace = healthy('toml-quoted');
+
+        write(path.join(workspace, '.codex/config.toml'),
+            '[mcp_servers."neural-link"]\n"command" = "npx"\n"args" = ["-y", "neo-neural-link"]\n');
+
+        const report = runDoctor(workspace, {nodeVersion: '24.1.0', npmVersion: '11.0.0'});
+
+        assert.equal(check(report, 'agent.codex-config').status, 'ok', 'a quoted key is valid TOML');
+
+        const malformed = {
+            'duplicate-key' : '[mcp_servers.neural-link]\ncommand = "npx"\ncommand = "npx"\n',
+            'missing-comma' : '[mcp_servers.neural-link]\nargs = ["one" "two"]\n',
+            'invalid-bool'  : '[mcp_servers.neural-link]\nenabled = falsey\n'
+        };
+
+        for (const [name, toml] of Object.entries(malformed)) {
+            const bad = healthy(`toml-${name}`);
+
+            write(path.join(bad, '.codex/config.toml'), toml);
+
+            const badReport = runDoctor(bad, {nodeVersion: '24.1.0', npmVersion: '11.0.0'});
+            const badCheck  = check(badReport, 'agent.codex-config');
+
+            assert.equal(badReport.ok, false, `${name} fails`);
+            assert.equal(badCheck.status, 'fail', `${name} is invalid TOML`);
+            assert.match(badCheck.message, /invalid TOML/, `${name} keeps the structured message`);
+            assert.ok(badCheck.fix, `${name} names a repair`);
+
+            const result = cli(bad, '--json');
+
+            assert.equal(result.status, 1, `${name} exits 1`);
+
+            const parsed = JSON.parse(result.stdout);
+
+            assert.equal(parsed.checks.find(item => item.id === 'agent.codex-config').status, 'fail');
+        }
+    }
+
+    // ── Repair hints preserve existing files and custom entries ──────────────────────────────────
+    {
+        // A missing myApps.json starts from the missing state: no command that removes an absent file
+        const missingApps = healthy('missing-my-apps');
+
+        fs.rmSync(path.join(missingApps, 'buildScripts/myApps.json'));
+
+        const missingReport = runDoctor(missingApps, {nodeVersion: '24.1.0', npmVersion: '11.0.0'});
+        const missingFix    = check(missingReport, 'runtime.my-apps').fix;
+
+        assert.doesNotMatch(missingFix, /\brm\b/, 'a missing file is not removed');
+        assert.match(missingFix, /npx neo-app -w/, 'and is regenerated');
+
+        // A damaged myApps.json guides to a recoverable repair
+        const damagedApps = healthy('damaged-my-apps');
+
+        write(path.join(damagedApps, 'buildScripts/myApps.json'), '{not json');
+
+        const damagedReport = runDoctor(damagedApps, {nodeVersion: '24.1.0', npmVersion: '11.0.0'});
+        const damagedFix    = check(damagedReport, 'runtime.my-apps').fix;
+
+        assert.match(damagedFix, /backup|\.bak/i, 'a damaged file is backed up before regeneration');
+        assert.match(damagedFix, /re-add|merge/i, 'and custom entries are restored');
+
+        // A customized MCP config is read-only, and a damaged one keeps its custom servers recoverable
+        const customMcp = healthy('custom-mcp');
+
+        write(path.join(customMcp, '.mcp.json'),
+            JSON.stringify({mcpServers: {'neural-link': {command: 'npx', args: ['-y', 'neo-neural-link']}, custom: {command: 'npx', args: ['-y', 'custom-mcp']}}}, null, 4));
+        write(path.join(customMcp, '.codex/config.toml'),
+            '[mcp_servers.neural-link]\ncommand = "npx"\nargs    = ["-y", "neo-neural-link"]\n\n[mcp_servers.custom]\ncommand = "npx"\nargs    = ["-y", "custom-mcp"]\n');
+
+        const customBefore = snapshot(customMcp);
+        const customReport = runDoctor(customMcp, {nodeVersion: '24.1.0', npmVersion: '11.0.0'});
+
+        assert.equal(customReport.ok, true, 'a customized MCP config passes');
+        assert.deepEqual(snapshot(customMcp), customBefore, 'the doctor leaves it untouched');
+
+        write(path.join(customMcp, '.codex/config.toml'), '[mcp_servers.custom]\ncommand = "npx"\nargs = ["one" "two"]\n');
+
+        const damagedMcpReport = runDoctor(customMcp, {nodeVersion: '24.1.0', npmVersion: '11.0.0'});
+        const damagedMcpFix    = check(damagedMcpReport, 'agent.codex-config').fix;
+
+        assert.match(damagedMcpFix, /\.bak/, 'a damaged TOML config is moved aside, not deleted');
+        assert.match(damagedMcpFix, /merge|re-add/i, 'and custom servers are restored');
+        assert.doesNotMatch(damagedMcpFix, /\brm\b/, 'no destructive removal is suggested');
+
+        // A missing app folder names the app to add without touching the existing list
+        const missingApp = healthy('missing-app-folder');
+
+        write(path.join(missingApp, 'buildScripts/myApps.json'), JSON.stringify({apps: ['Docs', 'MyApp', 'Other']}));
+
+        const missingAppReport = runDoctor(missingApp, {nodeVersion: '24.1.0', npmVersion: '11.0.0'});
+        const missingAppCheck  = check(missingAppReport, 'runtime.my-apps');
+
+        assert.equal(missingAppCheck.status, 'fail');
+        assert.match(missingAppCheck.fix, /-n Other\b/, 'names the missing app');
+        assert.doesNotMatch(missingAppCheck.fix, /\brm\b/, 'and preserves the existing list');
+    }
 } finally {
     fs.rmSync(root, {recursive: true, force: true})
 }

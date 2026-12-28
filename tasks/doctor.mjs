@@ -2,6 +2,7 @@ import {spawnSync} from 'node:child_process';
 import fs          from 'node:fs';
 import os          from 'node:os';
 import path        from 'node:path';
+import {parse}     from 'smol-toml';
 
 const
     DEFAULT_NODE_RANGE = '>=24.0.0',
@@ -65,166 +66,7 @@ const
         : JSON.stringify(value),
     overrideDrift      = (workspace = {}, engine = {}) => [...new Set([...Object.keys(engine), ...Object.keys(workspace)])]
         .filter(name => canonical(workspace[name]) !== canonical(engine[name])),
-    stripTomlComment   = line => {
-        let quote = null;
-
-        for (let i = 0; i < line.length; i++) {
-            const ch = line[i];
-
-            if (quote) {
-                if (ch === '\\' && quote === '"') {
-                    i++;
-                    continue
-                }
-
-                if (ch === quote) {
-                    quote = null
-                }
-            } else if (ch === '"' || ch === "'") {
-                quote = ch
-            } else if (ch === '#') {
-                return line.slice(0, i)
-            }
-        }
-
-        return line
-    },
-    findEquals         = line => {
-        let quote = null;
-
-        for (let i = 0; i < line.length; i++) {
-            const ch = line[i];
-
-            if (quote) {
-                if (ch === '\\' && quote === '"') {
-                    i++;
-                    continue
-                }
-
-                if (ch === quote) {
-                    quote = null
-                }
-            } else if (ch === '"' || ch === "'") {
-                quote = ch
-            } else if (ch === '=') {
-                return i
-            }
-        }
-
-        return -1
-    },
-    balanced           = value => {
-        let quote = null,
-            depth = 0;
-
-        for (let i = 0; i < value.length; i++) {
-            const ch = value[i];
-
-            if (quote) {
-                if (ch === '\\' && quote === '"') {
-                    i++;
-                    continue
-                }
-
-                if (ch === quote) {
-                    quote = null
-                }
-            } else if (ch === '"' || ch === "'") {
-                quote = ch
-            } else if (ch === '[' || ch === '{') {
-                depth++
-            } else if (ch === ']' || ch === '}') {
-                depth--;
-
-                if (depth < 0) {
-                    return false
-                }
-            }
-        }
-
-        return quote === null && depth === 0
-    },
-    checkTomlValue     = (value, lineNo) => {
-        if (!balanced(value)) {
-            throw new Error(`line ${lineNo}: unterminated string or unbalanced brackets`)
-        }
-
-        if (!/^["'[{]|^(true|false|[-+]?\d|inf|nan)/i.test(value)) {
-            throw new Error(`line ${lineNo}: invalid value`)
-        }
-    },
-    // shortcut: validates the TOML subset MCP configs use (tables, key = value, strings, arrays, inline tables);
-    // upgrade to a full parser if workspace configs grow beyond that
-    validateToml       = text => {
-        const lines = text.split(/\r?\n/);
-        let pending = null,
-            startLine = 0;
-
-        const flush = (line, lineNo) => {
-            if (line.startsWith('[')) {
-                if (!/^\[\[?[^\[\]]+\]\]?$/.test(line)) {
-                    throw new Error(`line ${lineNo}: invalid table header`)
-                }
-
-                return
-            }
-
-            const eq = findEquals(line);
-
-            if (eq === -1) {
-                throw new Error(`line ${lineNo}: expected key = value`)
-            }
-
-            const key   = line.slice(0, eq).trim(),
-                  value = line.slice(eq + 1).trim();
-
-            if (!/^[A-Za-z0-9_.-]+$/.test(key)) {
-                throw new Error(`line ${lineNo}: invalid key`)
-            }
-
-            if (!value) {
-                throw new Error(`line ${lineNo}: missing value`)
-            }
-
-            checkTomlValue(value, lineNo)
-        };
-
-        for (let i = 0; i < lines.length; i++) {
-            const line = stripTomlComment(lines[i]).trim();
-
-            if (!line) {
-                continue
-            }
-
-            if (pending !== null) {
-                pending += ' ' + line;
-
-                if (balanced(pending)) {
-                    flush(pending, startLine);
-                    pending = null
-                }
-
-                continue
-            }
-
-            if (line.startsWith('[')) {
-                flush(line, i + 1);
-                continue
-            }
-
-            if (!balanced(line)) {
-                pending   = line;
-                startLine = i + 1;
-                continue
-            }
-
-            flush(line, i + 1)
-        }
-
-        if (pending !== null) {
-            throw new Error(`line ${startLine}: unterminated value`)
-        }
-    };
+    validateToml       = text => parse(text);
 
 /**
  * @summary Runs read-only workspace health checks against `workspace`.
@@ -367,10 +209,12 @@ export function runDoctor(workspace, options = {}) {
     if (myAppsRead.error) {
         add('runtime.my-apps', 'fail',
             myAppsRead.missing ? 'buildScripts/myApps.json is missing' : `buildScripts/myApps.json is invalid JSON: ${myAppsRead.error.message}`,
-            inWorkspace(`rm buildScripts/myApps.json && npx neo-app -w "${resolved}" -n MyApp -t all -u no -s false`))
+            myAppsRead.missing
+                ? `npx neo-app -w "${resolved}" -n MyApp -t all -u no -s false`
+                : `Fix its JSON syntax, or move it aside (mv buildScripts/myApps.json buildScripts/myApps.json.bak) and run npx neo-app -w "${resolved}" -n MyApp -t all -u no -s false to regenerate, then re-add your app names from the backup`)
     } else if (!Array.isArray(myAppsRead.value?.apps)) {
         add('runtime.my-apps', 'fail', 'buildScripts/myApps.json has no apps array',
-            inWorkspace(`rm buildScripts/myApps.json && npx neo-app -w "${resolved}" -n MyApp -t all -u no -s false`))
+            `Restore its "apps" array, or move it aside (mv buildScripts/myApps.json buildScripts/myApps.json.bak) and run npx neo-app -w "${resolved}" -n MyApp -t all -u no -s false to regenerate, then re-add your app names from the backup`)
     } else {
         const
             apps        = myAppsRead.value.apps,
@@ -416,7 +260,7 @@ export function runDoctor(workspace, options = {}) {
                 mcpRead.missing ? '.mcp.json is missing' : `.mcp.json is invalid JSON: ${mcpRead.error.message}`,
                 mcpRead.missing
                     ? `npx neo-app --agent-only -w "${resolved}"`
-                    : inWorkspace(`rm .mcp.json && npx neo-app --agent-only -w "${resolved}"`))
+                    : `Fix its JSON syntax, or move it aside (mv .mcp.json .mcp.json.bak) and run npx neo-app --agent-only -w "${resolved}" to regenerate, then merge your custom servers from the backup`)
         } else {
             add('agent.mcp-json', 'ok', '.mcp.json parses')
         }
@@ -430,8 +274,10 @@ export function runDoctor(workspace, options = {}) {
                 validateToml(fs.readFileSync(codexPath, 'utf-8'));
                 add('agent.codex-config', 'ok', '.codex/config.toml parses')
             } catch (error) {
-                add('agent.codex-config', 'fail', `.codex/config.toml is invalid TOML: ${error.message}`,
-                    inWorkspace(`rm .codex/config.toml && npx neo-app --agent-only -w "${resolved}"`))
+                const detail = `${String(error.message).split('\n')[0]}${error.line ? ` (line ${error.line}, column ${error.column})` : ''}`;
+
+                add('agent.codex-config', 'fail', `.codex/config.toml is invalid TOML: ${detail}`,
+                    `Fix its TOML syntax, or move it aside (mv .codex/config.toml .codex/config.toml.bak) and run npx neo-app --agent-only -w "${resolved}" to regenerate, then merge your custom servers from the backup`)
             }
         }
 
@@ -444,7 +290,8 @@ export function runDoctor(workspace, options = {}) {
                 const read = readJson(file);
 
                 if (read.error) {
-                    add(id, 'fail', `${relative} is invalid JSON: ${read.error.message}`, inWorkspace(`rm ${relative}`))
+                    add(id, 'fail', `${relative} is invalid JSON: ${read.error.message}`,
+                        `Fix its JSON syntax (back up first: cp ${relative} ${relative}.bak)`)
                 } else {
                     add(id, 'ok', `${relative} parses`)
                 }
