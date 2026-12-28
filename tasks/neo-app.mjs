@@ -110,7 +110,10 @@ if (programOpts.listTemplates) {
         console.log(JSON.stringify(templates.map(({name, summary, defaults}) => ({name, summary, defaults})), null, 2));
     } else {
         for (const {name, summary, defaults} of templates) {
-            const flags = Object.entries(defaults).map(([key, value]) => `--${key} ${value}`).join(' ');
+            const flags = Object.entries(defaults).map(([key, value]) => {
+                const option = program.options.find(option => option.attributeName() === key);
+                return `${option?.long ?? `--${key}`} ${value}`;
+            }).join(' ');
             console.log(`${name}: ${summary}\n  defaults: ${flags}`);
         }
     }
