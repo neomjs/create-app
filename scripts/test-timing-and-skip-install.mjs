@@ -98,10 +98,48 @@ try {
             assert.ok(exists('skipws', file), `--skip-install writes ${file}`)
         }
 
-        assert.equal(exists('skipws/AGENTS.md'), false, '--skip-install skips the agent layer');
+        assert.equal(exists('skipws/AGENTS.md'), false, '--skip-install skips AGENTS.md generation');
         assert.equal(exists('skipws/resources/theme-map.json'), false, '--skip-install skips the theme build');
+        assert.ok(exists('skipws/CLAUDE.md'), '--skip-install keeps the pre-install agent files (CLAUDE.md)');
+        assert.ok(exists('skipws/.mcp.json'), '--skip-install keeps the pre-install agent files (.mcp.json)');
+        assert.ok(exists('skipws/.codex/config.toml'), '--skip-install keeps the pre-install agent files (.codex/config.toml)');
+        assert.equal(readJson('skipws/apps/myapp/neo-config.json').useAiClient, 'development',
+            '--skip-install keeps useAiClient in neo-config.json');
+        assert.match(result.stdout, /Skipped npm install, AGENTS\.md generation and the theme build/,
+            'the message names what was skipped');
         assert.match(result.stdout, /cd skipws && npm install && npm run build-themes/,
             'prints the exact follow-up commands');
+        assert.match(result.stdout,
+            /cd skipws && npx --no-install neo-agent-skills-agents-md --repo neo-app-workspace --audience app --out AGENTS\.md/,
+            'prints the exact AGENTS.md finish command when the agent layer is on');
+    }
+
+    // ── --skip-install with default -s true: never starts the server ─────────────────────────────────────────────
+    {
+        const
+            binDir = standIn('silent-bin', 'exit 0'),
+            log    = path.join(root, 'skip-start-calls.log'),
+            result = run(root, binDir, log,
+                '-w', 'skipstart', '-n', 'MyApp', '-t', 'neo-theme-dark', '-u', 'no', '--skip-install');
+
+        assert.equal(result.status, 0, result.stderr);
+        assert.deepEqual(calls(log), [], 'default -s true under --skip-install invokes neither npm nor server-start');
+        assert.doesNotMatch(result.stdout, /server-start/, 'no server-start command is printed or run');
+    }
+
+    // ── --skip-install with --no-agent: no agent files and no AGENTS.md finish command ───────────────────────────
+    {
+        const
+            binDir = standIn('silent-bin', 'exit 0'),
+            log    = path.join(root, 'skip-no-agent-calls.log'),
+            result = run(root, binDir, log,
+                '-w', 'skipnoagent', '-n', 'MyApp', '-t', 'neo-theme-dark', '-u', 'no', '-s', 'false', '--skip-install', '--no-agent');
+
+        assert.equal(result.status, 0, result.stderr);
+        assert.deepEqual(calls(log), [], 'no npm or npx call with --no-agent');
+        assert.equal(exists('skipnoagent/CLAUDE.md'), false, '--no-agent writes no CLAUDE.md');
+        assert.doesNotMatch(result.stdout, /neo-agent-skills-agents-md/,
+            'no AGENTS.md finish command when the agent layer is off');
     }
 
     // ── --skip-install without -t: defaults to neo-theme-neo-light and needs no theme prompt ─────────────────────
@@ -119,7 +157,7 @@ try {
         assert.match(result.stdout, /cd skipdefault && npm install && npm run build-themes/);
     }
 
-    // ── --skip-install with --docs: writes the workspace, defers the docs entry that reads node_modules ──────────
+    // ── --skip-install with --docs: rejected up front, no workspace written ──────────────────────────────────────
     {
         const
             binDir = standIn('silent-bin', 'exit 0'),
@@ -127,11 +165,22 @@ try {
             result = run(root, binDir, log,
                 '-w', 'skipdocs', '-n', 'MyApp', '-t', 'none', '-u', 'no', '-s', 'false', '--skip-install', '--docs');
 
-        assert.equal(result.status, 0, result.stderr);
-        assert.deepEqual(calls(log), [], 'no npm or npx call with --docs');
-        assert.deepEqual(readJson('skipdocs/apps/myapp/neo-config.json').themes, [], '-t none selects no theme');
-        assert.equal(exists('skipdocs/docs'), false, 'the docs entry waits for the install');
-        assert.match(result.stdout, /cd skipdocs && npm install && npm run build-themes/);
+        assert.equal(result.status, 1, '--skip-install --docs is rejected');
+        assert.match(result.stderr, /--skip-install cannot be combined with --docs/);
+        assert.deepEqual(calls(log), [], 'no npm or npx call');
+        assert.equal(exists('skipdocs'), false, 'no workspace is written');
+    }
+
+    // ── --agent-only with --skip-install: rejected up front ──────────────────────────────────────────────────────
+    {
+        const
+            binDir = standIn('silent-bin', 'exit 0'),
+            log    = path.join(root, 'agent-only-skip-calls.log'),
+            result = run(root, binDir, log, '--agent-only', '-w', 'agentws', '--skip-install');
+
+        assert.equal(result.status, 1, '--agent-only --skip-install is rejected');
+        assert.match(result.stderr, /--agent-only .*--skip-install/);
+        assert.deepEqual(calls(log), [], 'no npm or npx call');
     }
 
     // ── --timing: per-phase durations at completion, and total time in real seconds ──────────────────────────────
@@ -191,6 +240,15 @@ try {
         assert.equal(result.status, 7, 'the npm exit status is preserved');
         assert.match(result.stderr, /npm install failed \(exit 7\)/);
         assert.match(result.stderr, /--skip-install/, 'the failure hint suggests --skip-install');
+
+        // --agent-only has no --skip-install recovery, so the hint stays out of its failure output
+        const agentWorkspace = path.join(root, 'fail-agent-only');
+        write(path.join(agentWorkspace, 'package.json'), JSON.stringify({name: 'existing', dependencies: {'neo.mjs': '14.3.0'}}));
+        const agentOnly = run(root, binDir, path.join(root, 'fail-agent-only-calls.log'), '--agent-only', '-w', agentWorkspace);
+
+        assert.equal(agentOnly.status, 7, '--agent-only preserves the npm exit status');
+        assert.match(agentOnly.stderr, /npm install failed \(exit 7\)/);
+        assert.doesNotMatch(agentOnly.stderr, /--skip-install/, '--agent-only failure prints no --skip-install hint');
     }
 } finally {
     fs.rmSync(root, {recursive: true, force: true})

@@ -75,14 +75,23 @@ Choose the themes:
 Add the API docs of the engine and your own classes (their data comes from `npm run generate-docs-json`):
 > npx neo-app --docs
 
-Write the workspace files without running `npm install`, the agent layer or the theme build (for offline, air-gapped
-or CI smoke runs). The generator prints the follow-up commands to finish the setup yourself:
+Write the workspace files without running `npm install`, generating `AGENTS.md` or building the themes (for offline,
+air-gapped or CI smoke runs). The generator prints the follow-up commands to finish the setup yourself:
 > npx neo-app --skip-install
 
 Print how long each phase (`scaffold`, `npm install`, `agent layer`, `theme build`) and the whole run took:
 > npx neo-app --timing
 
 `--verbose` prints the same per-phase timings.
+
+Add a Playwright smoke test scaffold (`playwright.config.mjs`, `test/playwright/smoke.spec.mjs` and an `npm test` script):
+> npx neo-app --with-tests
+
+The generated config starts the workspace's own server (`node ./buildScripts/server.mjs --no-open --port <port>`) and
+waits on `http://127.0.0.1:<port>/apps/<app>/`. The smoke spec checks that the app renders its root Neo viewport with
+zero uncaught `pageerror` or `console.error` events. `npm test` installs the build tools (`@playwright/test` waits in
+`neo.buildTools`) on its first run. Install Chromium once before the first run:
+> npx playwright install chromium
 
 For a script or coding agent without an interactive terminal, supply all four answers.
 Use `-s false` to skip starting the server after the build.
@@ -184,6 +193,7 @@ You can run each script via
 
 ### Main Scripts
 *   `server-start`: Starts the engine's file server and opens your app; `npm run server-start -- --no-open` starts it without a browser, and `-- --port <n>` or `PORT=<n>` picks the port
+*   `test`: exists only with `--with-tests`: installs the build tools on its first run, then runs the Playwright smoke spec in Chromium against the workspace's own server
 *   `build-all`: adds the build tools on its first run, then npm install & builds literally everything.
 *   `add-build-tools`: installs the packages the build scripts import. Every script that needs one runs it first, so you rarely call it yourself.
 *   `build-all-questions`: same as build all, but you can choose what to build using the inquirer interface.

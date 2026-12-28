@@ -16,6 +16,7 @@ import createCssResources                      from './createCssResources.mjs';
 import createServerScript                      from './createServerScript.mjs';
 import createSrcFolder                         from './createSrcFolder.mjs';
 import createServiceWorker                     from './createServiceWorker.mjs';
+import createTestScaffold                      from './createTestScaffold.mjs';
 import createViewport                          from './createViewport.mjs';
 import createViewportController                from './createViewportController.mjs';
 import envinfo                                 from 'envinfo';
@@ -49,7 +50,7 @@ const
                     ? `signal ${result.signal}`
                     : `exit ${result.status}`;
             console.error(chalk.red(`neo-app: ${stepLabel} failed (${detail}) in ${workspace}`));
-            if (stepLabel === 'npm install') {
+            if (stepLabel === 'npm install' && !programOpts.agentOnly) {
                 console.error(chalk.yellow('Hint: check your network or proxy settings, or re-run with --skip-install to scaffold without installing.'));
             }
             process.exit(result.status || 1);
@@ -94,9 +95,10 @@ program
     .option('-w, --workspace <name>',                       'name of the project root folder', sanitizeInput)
     .addOption(new Option('--template <starter>', 'generate a starter instead of the default app').choices(['portfolio']))
     .option('--docs',                                       'add the API docs of the engine and your own classes; their data comes from `npm run generate-docs-json`')
+    .option('--with-tests',                                 'add a Playwright smoke test scaffold (playwright.config.mjs, test/playwright/smoke.spec.mjs, npm test)')
     .option('--no-agent',                                   'skip the coding-agent layer (AGENTS.md, CLAUDE.md, the app skills, the Neural Link in development)')
     .option('--agent-only',                                 'add the coding-agent layer to the existing workspace named by -w, then exit')
-    .option('--skip-install',                               'write the workspace files without running npm install, the agent layer or the theme build')
+    .option('--skip-install',                               'write the workspace files without running npm install, AGENTS.md generation or the theme build')
     .option('--timing',                                     'print per-phase elapsed durations at completion')
     .option('--verbose',                                    'print per-phase elapsed durations at completion')
     .addOption(new Option('--memory [value]',              'configure standalone neo-memory-core MCP server ("yes", "no")').choices(['yes', 'no']).default('no').preset('yes').argParser(value => {
@@ -116,6 +118,15 @@ program
 const
     programOpts = program.opts(),
     useMemory   = resolveUseMemory(programOpts.memory);
+
+if (!programOpts.info) {
+    if (programOpts.skipInstall && programOpts.docs) {
+        program.error('--skip-install cannot be combined with --docs; --docs needs the installed engine.');
+    }
+    if (programOpts.agentOnly && programOpts.skipInstall) {
+        program.error('--agent-only installs the coding-agent layer; --skip-install cannot be combined with it.');
+    }
+}
 
 if (programOpts.template === 'portfolio' && !programOpts.info) {
     if (programOpts.agentOnly) program.error('--template creates a new workspace; --agent-only updates an existing one.');
@@ -319,6 +330,10 @@ if (programOpts.info) {
             }
             createSrcFolder.init(workspace, fs, os, path, __dirname);
 
+            if (programOpts.withTests) {
+                createTestScaffold.init(appName, workspace, fs, os, path);
+            }
+
             if (useAgent) {
                 createAgentLayer.writeClaudeMd(workspace, fs, path);
                 createAgentLayer.writeMcpConfigs(workspace, fs, path, {appName, useMemory});
@@ -417,12 +432,16 @@ if (programOpts.info) {
                 const relativeWorkspace = path.relative(cwd, workspace),
                       displayWorkspace  = relativeWorkspace && !relativeWorkspace.startsWith('..') ? relativeWorkspace : workspace;
 
-                console.log(`\nSkipped npm install, the agent layer and the theme build. Finish the setup with:\n  cd ${displayWorkspace} && npm install && npm run build-themes`);
-                if (programOpts.docs) {
-                    console.log('  --docs writes its entry after the install; re-run with --docs once node_modules/neo.mjs is present.');
+                console.log(`\nSkipped npm install, AGENTS.md generation and the theme build. Finish the setup with:\n  cd ${displayWorkspace} && npm install && npm run build-themes`);
+                if (useAgent) {
+                    console.log(`  Then generate AGENTS.md (CLAUDE.md imports it):\n  cd ${displayWorkspace} && npx --no-install neo-agent-skills-agents-md --repo neo-app-workspace --audience app --out AGENTS.md`);
                 }
             } else {
                 console.log(`\nThis install holds what dev mode needs. ${chalk.cyan('npm run build-all')} adds the build tools once, then builds dist/development, dist/production and dist/esm.`);
+            }
+
+            if (programOpts.withTests) {
+                console.log(`Playwright smoke test scaffolded. Install Chromium once: ${chalk.cyan('npx playwright install chromium')}`);
             }
 
             if (programOpts.start === 'true' && !programOpts.skipInstall) {

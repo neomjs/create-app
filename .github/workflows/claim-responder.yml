@@ -35,6 +35,7 @@ jobs:
         (
           contains(github.event.issue.labels.*.name, 'good first issue') ||
           contains(github.event.issue.labels.*.name, 'help wanted') ||
+          contains(github.event.issue.labels.*.name, 'help appreciated') ||
           github.event.comment.user.id == github.event.issue.user.id ||
           github.event.comment.user.login == github.event.issue.user.login ||
           contains(github.event.comment.body, '/claim') ||
