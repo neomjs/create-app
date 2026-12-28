@@ -49,8 +49,25 @@ const
                     ? `signal ${result.signal}`
                     : `exit ${result.status}`;
             console.error(chalk.red(`neo-app: ${stepLabel} failed (${detail}) in ${workspace}`));
+            if (stepLabel === 'npm install') {
+                console.error(chalk.yellow('Hint: check your network or proxy settings, or re-run with --skip-install to scaffold without installing.'));
+            }
             process.exit(result.status || 1);
         }
+    },
+    phaseTimings  = new Map(),
+    startPhase    = phase => phaseTimings.set(phase, {start: Date.now(), end: null}),
+    endPhase      = phase => {
+        const timing = phaseTimings.get(phase);
+
+        if (timing) {
+            timing.end = Date.now();
+        }
+    },
+    phaseDuration = phase => {
+        const timing = phaseTimings.get(phase);
+
+        return timing?.end != null ? timing.end - timing.start : 0;
     },
     // Only the prefix every theme class carries: which classes exist is the installed engine's to say, once its
     // theme build has mapped them
@@ -79,6 +96,9 @@ program
     .option('--docs',                                       'add the API docs of the engine and your own classes; their data comes from `npm run generate-docs-json`')
     .option('--no-agent',                                   'skip the coding-agent layer (AGENTS.md, CLAUDE.md, the app skills, the Neural Link in development)')
     .option('--agent-only',                                 'add the coding-agent layer to the existing workspace named by -w, then exit')
+    .option('--skip-install',                               'write the workspace files without running npm install, the agent layer or the theme build')
+    .option('--timing',                                     'print per-phase elapsed durations at completion')
+    .option('--verbose',                                    'print per-phase elapsed durations at completion')
     .addOption(new Option('--memory [value]',              'configure standalone neo-memory-core MCP server ("yes", "no")').choices(['yes', 'no']).default('no').preset('yes').argParser(value => {
         const clean = sanitizeInput(value);
         if (!['yes', 'no'].includes(clean)) {
@@ -197,7 +217,7 @@ if (programOpts.info) {
     // The theme choices come from the installed engine, but an unattended run needs the flag before writing.
     const missing = questions.map(question => question.name);
 
-    if (!programOpts.themes) {
+    if (!programOpts.themes && !programOpts.skipInstall) {
         missing.push('themes');
     }
 
@@ -222,8 +242,16 @@ if (programOpts.info) {
     };
 
     const logBuildTime = () => {
-        const processTime = (Math.round((new Date - startDate) * 100) / 100000).toFixed(2);
+        const processTime = ((Date.now() - startDate.getTime()) / 1000).toFixed(2);
         console.log(`Total time: ${processTime}s`);
+
+        if (programOpts.timing || programOpts.verbose) {
+            console.log('Phase timings:');
+            for (const phase of ['scaffold', 'npm install', 'agent layer', 'theme build']) {
+                console.log(`  ${phase}: ${(phaseDuration(phase) / 1000).toFixed(2)}s`);
+            }
+            console.log(`  total: ${processTime}s`);
+        }
     };
 
     process.on('SIGINT', handleExit);
@@ -264,6 +292,8 @@ if (programOpts.info) {
             if (err) {
                 throw err;
             }
+
+            startPhase('scaffold');
 
             createApp.init(appName, appPath, fs, os, path);
             if (!existingWorkspace || !fs.existsSync(path.join(workspace, '.gitignore'))) {
@@ -306,62 +336,96 @@ if (programOpts.info) {
 
             const cpOpts = { encoding: 'utf-8', env: process.env, cwd: workspace, shell: true, stdio: 'inherit' };
 
-            // npm install — its `prepare` links the app skills when the agent layer is on
-            assertStepOk(spawnSync(npmCmd, ['i'], cpOpts), 'npm install', workspace);
+            endPhase('scaffold');
 
-            useAgent && createAgentLayer.generateAgentsMd(workspace, fs, path, spawnSync, npxCmd, {useMemory});
+            if (!programOpts.skipInstall) {
+                // npm install — its `prepare` links the app skills when the agent layer is on
+                startPhase('npm install');
+                assertStepOk(spawnSync(npmCmd, ['i'], cpOpts), 'npm install', workspace);
+                endPhase('npm install');
 
-            programOpts.docs && createDocsEntry.init(fs, path, workspace);
+                startPhase('agent layer');
+                useAgent && createAgentLayer.generateAgentsMd(workspace, fs, path, spawnSync, npxCmd, {useMemory});
+                endPhase('agent layer');
 
-            // Dev mode reads only the development themes; the dist environments wait for `npm run build-all`
-            assertStepOk(
-                spawnSync('node', ['./node_modules/neo.mjs/buildScripts/build/themes.mjs', '-e', 'dev', '-n'], {
-                    cwd  : workspace,
-                    env  : process.env,
-                    stdio: 'inherit'
-                }),
-                'theme build',
-                workspace
-            );
+                programOpts.docs && createDocsEntry.init(fs, path, workspace);
+
+                // Dev mode reads only the development themes; the dist environments wait for `npm run build-all`
+                startPhase('theme build');
+                assertStepOk(
+                    spawnSync('node', ['./node_modules/neo.mjs/buildScripts/build/themes.mjs', '-e', 'dev', '-n'], {
+                        cwd  : workspace,
+                        env  : process.env,
+                        stdio: 'inherit'
+                    }),
+                    'theme build',
+                    workspace
+                );
+                endPhase('theme build');
+            }
 
             // The build maps each theme class to its folders: the first point where the installed engine names its themes
-            const themeMap        = path.join(workspace, 'resources/theme-map.json'),
-                  {themes: mapped} = fs.existsSync(themeMap) ? requireJson(themeMap) : {};
+            const themeMap = path.join(workspace, 'resources/theme-map.json');
+            let mapped;
 
-            if (!mapped) {
-                console.error(chalk.red(`neo-app: the theme build left no theme classes in ${themeMap}; Engine 14.1 and later write them. Run npm run build-themes in ${workspace} to see the build.`));
-                process.exit(1);
+            if (programOpts.skipInstall) {
+                mapped = {};
+            } else {
+                ({themes: mapped} = fs.existsSync(themeMap) ? requireJson(themeMap) : {});
+
+                if (!mapped) {
+                    console.error(chalk.red(`neo-app: the theme build left no theme classes in ${themeMap}; Engine 14.1 and later write them. Run npm run build-themes in ${workspace} to see the build.`));
+                    process.exit(1);
+                }
             }
 
-            const choices = [...Object.keys(mapped).sort(), 'all', 'none'],
-                  choice  = programOpts.themes ?? (await inquirer.prompt([{
-                      type   : 'list',
-                      name   : 'themes',
-                      message: 'Please choose a Design-Theme for your Neo.mjs App:',
-                      choices,
-                      default: 'all'
-                  }])).themes;
+            let themes;
 
-            if (!choices.includes(choice)) {
-                console.error(chalk.red(`neo-app: the installed engine maps no ${choice}. Choose one of: ${choices.join(', ')}.`));
-                process.exit(1);
-            }
+            if (programOpts.skipInstall) {
+                const choice = programOpts.themes ?? 'neo-theme-neo-light';
 
-            let themes = [choice];
+                themes = choice === 'all' ? ['all'] : choice === 'none' ? ['none'] : [choice];
+            } else {
+                const choices = [...Object.keys(mapped).sort(), 'all', 'none'],
+                      choice  = programOpts.themes ?? (await inquirer.prompt([{
+                          type   : 'list',
+                          name   : 'themes',
+                          message: 'Please choose a Design-Theme for your Neo.mjs App:',
+                          choices,
+                          default: 'all'
+                      }])).themes;
 
-            if (choice === 'all') {
-                // Every mapped class, the engine's default themes first, so the app still boots in its default theme
-                const {themes: defaults} = (await import(pathToFileURL(path.join(workspace, 'node_modules/neo.mjs/src/DefaultConfig.mjs')).href)).default;
+                if (!choices.includes(choice)) {
+                    console.error(chalk.red(`neo-app: the installed engine maps no ${choice}. Choose one of: ${choices.join(', ')}.`));
+                    process.exit(1);
+                }
 
-                themes = [...defaults.filter(theme => mapped[theme]), ...Object.keys(mapped).filter(theme => !defaults.includes(theme)).sort()]
+                themes = [choice];
+
+                if (choice === 'all') {
+                    // Every mapped class, the engine's default themes first, so the app still boots in its default theme
+                    const {themes: defaults} = (await import(pathToFileURL(path.join(workspace, 'node_modules/neo.mjs/src/DefaultConfig.mjs')).href)).default;
+
+                    themes = [...defaults.filter(theme => mapped[theme]), ...Object.keys(mapped).filter(theme => !defaults.includes(theme)).sort()]
+                }
             }
 
             createNeoConfigJson.init(appName, appPath, fs, mainThreadAddons, os, path, themes, useSharedWorkers, useServiceWorker, useAgent);
             createCssResources .initThemes(appName, workspace, themes, mapped, fs, path);
 
-            console.log(`\nThis install holds what dev mode needs. ${chalk.cyan('npm run build-all')} adds the build tools once, then builds dist/development, dist/production and dist/esm.`);
+            if (programOpts.skipInstall) {
+                const relativeWorkspace = path.relative(cwd, workspace),
+                      displayWorkspace  = relativeWorkspace && !relativeWorkspace.startsWith('..') ? relativeWorkspace : workspace;
 
-            if (programOpts.start === 'true') {
+                console.log(`\nSkipped npm install, the agent layer and the theme build. Finish the setup with:\n  cd ${displayWorkspace} && npm install && npm run build-themes`);
+                if (programOpts.docs) {
+                    console.log('  --docs writes its entry after the install; re-run with --docs once node_modules/neo.mjs is present.');
+                }
+            } else {
+                console.log(`\nThis install holds what dev mode needs. ${chalk.cyan('npm run build-all')} adds the build tools once, then builds dist/development, dist/production and dist/esm.`);
+            }
+
+            if (programOpts.start === 'true' && !programOpts.skipInstall) {
                 logBuildTime();
                 spawnSync(npmCmd, ['run', 'server-start'], cpOpts);
             } else {
