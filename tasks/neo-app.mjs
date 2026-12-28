@@ -16,6 +16,7 @@ import createCssResources                      from './createCssResources.mjs';
 import createServerScript                      from './createServerScript.mjs';
 import createSrcFolder                         from './createSrcFolder.mjs';
 import createServiceWorker                     from './createServiceWorker.mjs';
+import createTestScaffold                      from './createTestScaffold.mjs';
 import createViewport                          from './createViewport.mjs';
 import createViewportController                from './createViewportController.mjs';
 import {formatReport, runDoctor}               from './doctor.mjs';
@@ -80,6 +81,7 @@ program
     .option('--docs',                                       'add the API docs of the engine and your own classes; their data comes from `npm run generate-docs-json`')
     .option('--doctor',                                     'check the health of the workspace named by -w (default .) and exit')
     .option('--json',                                       'with --doctor, print the report as JSON')
+    .option('--with-tests',                                 'add a Playwright smoke test scaffold (playwright.config.mjs, test/playwright/smoke.spec.mjs, npm test)')
     .option('--no-agent',                                   'skip the coding-agent layer (AGENTS.md, CLAUDE.md, the app skills, the Neural Link in development)')
     .option('--agent-only',                                 'add the coding-agent layer to the existing workspace named by -w, then exit')
     .addOption(new Option('--memory [value]',              'configure standalone neo-memory-core MCP server ("yes", "no")').choices(['yes', 'no']).default('no').preset('yes').argParser(value => {
@@ -297,6 +299,10 @@ if (programOpts.doctor) {
             }
             createSrcFolder.init(workspace, fs, os, path, __dirname);
 
+            if (programOpts.withTests) {
+                createTestScaffold.init(appName, workspace, fs, os, path);
+            }
+
             if (useAgent) {
                 createAgentLayer.writeClaudeMd(workspace, fs, path);
                 createAgentLayer.writeMcpConfigs(workspace, fs, path, {appName, useMemory});
@@ -368,6 +374,10 @@ if (programOpts.doctor) {
             createCssResources .initThemes(appName, workspace, themes, mapped, fs, path);
 
             console.log(`\nThis install holds what dev mode needs. ${chalk.cyan('npm run build-all')} adds the build tools once, then builds dist/development, dist/production and dist/esm.`);
+
+            if (programOpts.withTests) {
+                console.log(`Playwright smoke test scaffolded. Install Chromium once: ${chalk.cyan('npx playwright install chromium')}`);
+            }
 
             if (programOpts.start === 'true') {
                 logBuildTime();

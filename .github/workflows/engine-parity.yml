@@ -42,6 +42,8 @@ jobs:
 
       - name: Doctor contract
         run: node scripts/test-doctor.mjs
+      - name: --with-tests contract
+        run: node scripts/test-with-tests.mjs
 
       # Last, because it reads npm: before a major is published the pin resolves to nothing, and a step that fails
       # skips every step after it
