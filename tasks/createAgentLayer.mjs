@@ -92,23 +92,18 @@ const
     hasMemoryGuidance = text => /^## Persistent Memory \(neo-memory-core\)/m.test(text) || text.includes(MEMORY_CORE_PACKAGE),
 
     /**
-     * @summary Merges an MCP server entry into a JSON config without overwriting other servers. Skips malformed JSON.
+     * @summary Merges missing MCP server entries into a JSON config in a single pass without overwriting other servers or top-level keys. Skips malformed JSON.
      * @param {String}  file
      * @param {String}  serversKey
-     * @param {String}  serverName
-     * @param {Object}  serverEntry
+     * @param {Object}  entries
      * @param {Object}  fs
      * @param {Object}  path
-     * @param {Boolean} createWhenMissing
      * @returns {Boolean}
      */
-    mergeJsonMcpServer = (file, serversKey, serverName, serverEntry, fs, path, createWhenMissing) => {
+    mergeJsonMcpServers = (file, serversKey, entries, fs, path) => {
         if (!fs.existsSync(file)) {
-            if (!createWhenMissing) {
-                return false
-            }
             fs.mkdirSync(path.dirname(file), {recursive: true});
-            fs.writeFileSync(file, JSON.stringify({[serversKey]: {[serverName]: serverEntry}}, null, 4) + '\n');
+            fs.writeFileSync(file, JSON.stringify({[serversKey]: {...entries}}, null, 4) + '\n');
             return true
         }
 
@@ -127,18 +122,27 @@ const
             ? parsed[serversKey]
             : {};
 
-        if (Object.hasOwn(servers, serverName)) {
+        let updated = false;
+        const merged = {...servers};
+        for (const [name, entry] of Object.entries(entries)) {
+            if (!Object.hasOwn(merged, name)) {
+                merged[name] = entry;
+                updated = true;
+            }
+        }
+
+        if (!updated) {
             return false
         }
 
-        parsed[serversKey] = {...servers, [serverName]: serverEntry};
+        parsed[serversKey] = merged;
         fs.writeFileSync(file, JSON.stringify(parsed, null, 4) + '\n');
         return true
     };
 
 export default {
     /**
-     * @summary Writes missing project MCP configs, and when `useMemory` is enabled adds a missing `memory-core` entry to existing configs without altering other servers.
+     * @summary Creates missing project MCP configs and merges missing `neural-link` (plus `memory-core` when `useMemory` is enabled) into existing JSON configs while preserving existing servers and top-level keys and skipping malformed JSON.
      * @param {String}  workspace
      * @param {Object}  fs
      * @param {Object}  path
@@ -159,15 +163,12 @@ export default {
             cursorFile       = path.join(workspace, '.cursor/mcp.json'),
             neuralLinkEntry  = {command: 'npx', args: ['-y', NEURAL_LINK_PACKAGE]},
             vscodeNeuralLink = {type: 'stdio', ...neuralLinkEntry},
-            vscodeMemory     = useMemory ? {type: 'stdio', command: 'npx', args: ['-y', MEMORY_CORE_PACKAGE, '--workspace', slug]} : null;
+            vscodeMemory     = useMemory ? {type: 'stdio', command: 'npx', args: ['-y', MEMORY_CORE_PACKAGE, '--workspace', slug]} : null,
+            standardEntries  = useMemory ? {'neural-link': neuralLinkEntry, 'memory-core': memoryEntry} : {'neural-link': neuralLinkEntry},
+            vscodeEntries    = useMemory ? {'neural-link': vscodeNeuralLink, 'memory-core': vscodeMemory} : {'neural-link': vscodeNeuralLink};
 
-        if (mergeJsonMcpServer(mcpFile, 'mcpServers', 'neural-link', neuralLinkEntry, fs, path, true)) {
+        if (mergeJsonMcpServers(mcpFile, 'mcpServers', standardEntries, fs, path)) {
             written.push('.mcp.json');
-        }
-        if (useMemory && mergeJsonMcpServer(mcpFile, 'mcpServers', 'memory-core', memoryEntry, fs, path, false)) {
-            if (!written.includes('.mcp.json')) {
-                written.push('.mcp.json');
-            }
         }
 
         if (!fs.existsSync(codexFile)) {
@@ -184,22 +185,12 @@ export default {
             }
         }
 
-        if (mergeJsonMcpServer(vscodeFile, 'servers', 'neural-link', vscodeNeuralLink, fs, path, true)) {
+        if (mergeJsonMcpServers(vscodeFile, 'servers', vscodeEntries, fs, path)) {
             written.push('.vscode/mcp.json');
         }
-        if (useMemory && mergeJsonMcpServer(vscodeFile, 'servers', 'memory-core', vscodeMemory, fs, path, false)) {
-            if (!written.includes('.vscode/mcp.json')) {
-                written.push('.vscode/mcp.json');
-            }
-        }
 
-        if (mergeJsonMcpServer(cursorFile, 'mcpServers', 'neural-link', neuralLinkEntry, fs, path, true)) {
+        if (mergeJsonMcpServers(cursorFile, 'mcpServers', standardEntries, fs, path)) {
             written.push('.cursor/mcp.json');
-        }
-        if (useMemory && mergeJsonMcpServer(cursorFile, 'mcpServers', 'memory-core', memoryEntry, fs, path, false)) {
-            if (!written.includes('.cursor/mcp.json')) {
-                written.push('.cursor/mcp.json');
-            }
         }
 
         return written

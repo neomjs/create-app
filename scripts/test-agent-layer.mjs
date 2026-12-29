@@ -301,6 +301,70 @@ try {
         assert.equal(fs.readFileSync(path.join(upgradeWs, '.cursor', 'mcp.json'), 'utf-8'), snapshotCursor);
         assert.equal(fs.readFileSync(path.join(upgradeWs, 'AGENTS.md'), 'utf-8'), upgradedAgents);
     }
+
+    // ── Malformed JSON MCP configs are skipped without crashing or blocking sibling configs ─────
+    for (const useMemory of [false, true]) {
+        const ws        = path.join(root, `malformed-json-${useMemory ? 'mem' : 'base'}`),
+              badVscode = '{ "servers": [ broken json',
+              badCursor = 'not json at all',
+              badMcp    = '{"mcpServers": {';
+
+        fs.mkdirSync(path.join(ws, '.vscode'), {recursive: true});
+        fs.mkdirSync(path.join(ws, '.cursor'), {recursive: true});
+        fs.writeFileSync(path.join(ws, 'package.json'), JSON.stringify({name: 'malformed-app'}, null, 4));
+        fs.writeFileSync(path.join(ws, '.vscode', 'mcp.json'), badVscode);
+
+        const changed1 = createAgentLayer.addToWorkspace(ws, fs, os, path, {useMemory});
+        assert.ok(!changed1.includes('.vscode/mcp.json'), 'malformed .vscode/mcp.json is omitted from changed');
+        assert.equal(fs.readFileSync(path.join(ws, '.vscode', 'mcp.json'), 'utf-8'), badVscode, 'malformed .vscode/mcp.json stays byte-identical');
+        assert.ok(changed1.includes('.mcp.json') && changed1.includes('.cursor/mcp.json'), 'sibling JSON configs are still created');
+        assert.ok(Object.hasOwn(read(ws, '.cursor', 'mcp.json').mcpServers, 'neural-link'));
+        if (useMemory) {
+            assert.ok(Object.hasOwn(read(ws, '.cursor', 'mcp.json').mcpServers, 'memory-core'));
+        }
+
+        // Also cover malformed .cursor/mcp.json and .mcp.json alongside a valid .vscode/mcp.json
+        const ws2 = path.join(root, `malformed-siblings-${useMemory ? 'mem' : 'base'}`);
+        fs.mkdirSync(path.join(ws2, '.cursor'), {recursive: true});
+        fs.writeFileSync(path.join(ws2, 'package.json'), JSON.stringify({name: 'malformed-app-2'}, null, 4));
+        fs.writeFileSync(path.join(ws2, '.cursor', 'mcp.json'), badCursor);
+        fs.writeFileSync(path.join(ws2, '.mcp.json'), badMcp);
+
+        const changed2 = createAgentLayer.addToWorkspace(ws2, fs, os, path, {useMemory});
+        assert.ok(!changed2.includes('.cursor/mcp.json') && !changed2.includes('.mcp.json'), 'malformed configs are omitted from changed');
+        assert.equal(fs.readFileSync(path.join(ws2, '.cursor', 'mcp.json'), 'utf-8'), badCursor, 'malformed .cursor/mcp.json stays byte-identical');
+        assert.equal(fs.readFileSync(path.join(ws2, '.mcp.json'), 'utf-8'), badMcp, 'malformed .mcp.json stays byte-identical');
+        assert.ok(changed2.includes('.vscode/mcp.json'), 'valid sibling .vscode/mcp.json is still created');
+        assert.ok(Object.hasOwn(read(ws2, '.vscode', 'mcp.json').servers, 'neural-link'));
+        if (useMemory) {
+            assert.ok(Object.hasOwn(read(ws2, '.vscode', 'mcp.json').servers, 'memory-core'));
+        }
+    }
+
+    // ── Existing .vscode/mcp.json preserves top-level inputs alongside custom servers ───────────
+    {
+        const ws     = path.join(root, 'vscode-inputs'),
+              inputs = [{type: 'promptString', id: 'api-key', description: 'API Key', password: true}];
+
+        fs.mkdirSync(path.join(ws, '.vscode'), {recursive: true});
+        fs.writeFileSync(path.join(ws, 'package.json'), JSON.stringify({name: 'inputs-app'}, null, 4));
+        fs.writeFileSync(path.join(ws, '.vscode', 'mcp.json'), JSON.stringify({
+            inputs,
+            servers: {
+                custom: {type: 'stdio', command: 'npx', args: ['-y', 'custom-mcp']}
+            }
+        }, null, 4) + '\n');
+
+        const changed = createAgentLayer.addToWorkspace(ws, fs, os, path, {useMemory: true});
+        assert.ok(changed.includes('.vscode/mcp.json'));
+        const vscodeJson = read(ws, '.vscode', 'mcp.json');
+        assert.deepEqual(vscodeJson.inputs, inputs, 'top-level inputs array is preserved');
+        assert.deepEqual(vscodeJson.servers, {
+            custom       : {type: 'stdio', command: 'npx', args: ['-y', 'custom-mcp']},
+            'neural-link': {type: 'stdio', command: 'npx', args: ['-y', NEURAL_LINK_PACKAGE]},
+            'memory-core': {type: 'stdio', command: 'npx', args: ['-y', MEMORY_CORE_PACKAGE, '--workspace', 'inputs-app']}
+        });
+    }
 } finally {
     fs.rmSync(root, {force: true, recursive: true});
 }
