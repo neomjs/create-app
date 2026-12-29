@@ -7,14 +7,15 @@
  * - `AGENTS.md`, emitted by the installed `neo-agent-skills` generator for the `neo-app-workspace` kind, after the
  *   workspace's own install. It is written once and then belongs to the workspace, so later installs never
  *   overwrite an edited copy.
- * - `CLAUDE.md`, which only imports `AGENTS.md`: Claude Code reads its own file name.
+ * - `CLAUDE.md` and `GEMINI.md`, which only import `AGENTS.md`: each harness reads its own file name.
  * - the `app` skills, linked into `.agents/skills` and `.claude/skills` by the workspace's `prepare` on every install,
  *   so they update with the package.
  * - `useAiClient` in each app's `neo-config.json`, set to the development environment, so the app connects to the
  *   Neural Link while it is being built and never in a production build.
- * - project MCP configs, `.mcp.json` for Claude Code and `.codex/config.toml` for Codex, which start the published
- *   Neural Link package through `npx`. Never the user-home configs: a scaffold has no business there. Each client
- *   asks before it trusts a project's servers, and that consent stays the client's.
+ * - project MCP configs, `.mcp.json` for Claude Code, `.codex/config.toml` for Codex, `.vscode/mcp.json` for VS Code
+ *   Copilot, and `.cursor/mcp.json` for Cursor, which start the published Neural Link package through `npx`. Never the
+ *   user-home configs: a scaffold has no business there. Each client asks before it trusts a project's servers, and
+ *   that consent stays the client's.
  */
 
 /**
@@ -77,6 +78,7 @@ export const agentScripts = {
 
 const
     CLAUDE_MD = '@AGENTS.md\n',
+    GEMINI_MD = '@AGENTS.md\n',
     // The generator's declared kind for a workspace `neo-app` creates; never one of the engine's own repositories.
     AGENTS_MD_ARGS = ['--no-install', 'neo-agent-skills-agents-md', '--repo', 'neo-app-workspace', '--audience', 'app', '--out', 'AGENTS.md'],
     // Guidance appended once to AGENTS.md when --memory is enabled; kept in step with StandaloneServer#getServerInstructions.
@@ -87,11 +89,60 @@ const
         '- At session start, call `query_recent_turns` (and `query_raw_memories` for targeted keyword recall) to recover prior decisions before re-deriving context.',
         '- After completing meaningful work, call `add_memory` (`prompt`, `decisionContext`, `response`) so subsequent sessions inherit durable context.'
     ].join('\n') + '\n',
-    hasMemoryGuidance = text => /^## Persistent Memory \(neo-memory-core\)/m.test(text) || text.includes(MEMORY_CORE_PACKAGE);
+    hasMemoryGuidance = text => /^## Persistent Memory \(neo-memory-core\)/m.test(text) || text.includes(MEMORY_CORE_PACKAGE),
+
+    /**
+     * @summary Merges missing MCP server entries into a JSON config in a single pass without overwriting other servers or top-level keys. Skips malformed JSON.
+     * @param {String}  file
+     * @param {String}  serversKey
+     * @param {Object}  entries
+     * @param {Object}  fs
+     * @param {Object}  path
+     * @returns {Boolean}
+     */
+    mergeJsonMcpServers = (file, serversKey, entries, fs, path) => {
+        if (!fs.existsSync(file)) {
+            fs.mkdirSync(path.dirname(file), {recursive: true});
+            fs.writeFileSync(file, JSON.stringify({[serversKey]: {...entries}}, null, 4) + '\n');
+            return true
+        }
+
+        let parsed = null;
+        try {
+            parsed = JSON.parse(fs.readFileSync(file, 'utf-8'));
+        } catch {
+            return false
+        }
+
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            return false
+        }
+
+        const servers = parsed[serversKey] && typeof parsed[serversKey] === 'object' && !Array.isArray(parsed[serversKey])
+            ? parsed[serversKey]
+            : {};
+
+        let updated = false;
+        const merged = {...servers};
+        for (const [name, entry] of Object.entries(entries)) {
+            if (!Object.hasOwn(merged, name)) {
+                merged[name] = entry;
+                updated = true;
+            }
+        }
+
+        if (!updated) {
+            return false
+        }
+
+        parsed[serversKey] = merged;
+        fs.writeFileSync(file, JSON.stringify(parsed, null, 4) + '\n');
+        return true
+    };
 
 export default {
     /**
-     * @summary Writes missing project MCP configs, and when `useMemory` is enabled adds a missing `memory-core` entry to existing configs without altering other servers.
+     * @summary Creates missing project MCP configs and merges missing `neural-link` (plus `memory-core` when `useMemory` is enabled) into existing JSON configs while preserving existing servers and top-level keys and skipping malformed JSON.
      * @param {String}  workspace
      * @param {Object}  fs
      * @param {Object}  path
@@ -107,33 +158,17 @@ export default {
             codexMemoryBlock = useMemory ? `[mcp_servers.memory-core]\ncommand = "npx"\nargs    = ["-y", "${MEMORY_CORE_PACKAGE}", "--workspace", "${slug}"]\n` : null,
             written          = [],
             mcpFile          = path.join(workspace, '.mcp.json'),
-            codexFile        = path.join(workspace, '.codex/config.toml');
+            codexFile        = path.join(workspace, '.codex/config.toml'),
+            vscodeFile       = path.join(workspace, '.vscode/mcp.json'),
+            cursorFile       = path.join(workspace, '.cursor/mcp.json'),
+            neuralLinkEntry  = {command: 'npx', args: ['-y', NEURAL_LINK_PACKAGE]},
+            vscodeNeuralLink = {type: 'stdio', ...neuralLinkEntry},
+            vscodeMemory     = useMemory ? {type: 'stdio', command: 'npx', args: ['-y', MEMORY_CORE_PACKAGE, '--workspace', slug]} : null,
+            standardEntries  = useMemory ? {'neural-link': neuralLinkEntry, 'memory-core': memoryEntry} : {'neural-link': neuralLinkEntry},
+            vscodeEntries    = useMemory ? {'neural-link': vscodeNeuralLink, 'memory-core': vscodeMemory} : {'neural-link': vscodeNeuralLink};
 
-        if (!fs.existsSync(mcpFile)) {
-            const mcpServers = {'neural-link': {command: 'npx', args: ['-y', NEURAL_LINK_PACKAGE]}};
-
-            if (useMemory) {
-                mcpServers['memory-core'] = memoryEntry;
-            }
-            fs.writeFileSync(mcpFile, JSON.stringify({mcpServers}, null, 4) + '\n');
+        if (mergeJsonMcpServers(mcpFile, 'mcpServers', standardEntries, fs, path)) {
             written.push('.mcp.json');
-        } else if (useMemory) {
-            let parsed = null;
-            try {
-                parsed = JSON.parse(fs.readFileSync(mcpFile, 'utf-8'));
-            } catch {
-                parsed = null;
-            }
-            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-                const servers = parsed.mcpServers && typeof parsed.mcpServers === 'object' && !Array.isArray(parsed.mcpServers)
-                    ? parsed.mcpServers
-                    : {};
-                if (!Object.hasOwn(servers, 'memory-core')) {
-                    parsed.mcpServers = {...servers, 'memory-core': memoryEntry};
-                    fs.writeFileSync(mcpFile, JSON.stringify(parsed, null, 4) + '\n');
-                    written.push('.mcp.json');
-                }
-            }
         }
 
         if (!fs.existsSync(codexFile)) {
@@ -148,6 +183,14 @@ export default {
                 fs.writeFileSync(codexFile, nextToml);
                 written.push('.codex/config.toml');
             }
+        }
+
+        if (mergeJsonMcpServers(vscodeFile, 'servers', vscodeEntries, fs, path)) {
+            written.push('.vscode/mcp.json');
+        }
+
+        if (mergeJsonMcpServers(cursorFile, 'mcpServers', standardEntries, fs, path)) {
+            written.push('.cursor/mcp.json');
         }
 
         return written
@@ -168,6 +211,24 @@ export default {
         }
 
         fs.writeFileSync(file, CLAUDE_MD);
+        return true
+    },
+
+    /**
+     * @summary Writes `GEMINI.md` into a workspace that has none.
+     * @param {String} workspace
+     * @param {Object} fs
+     * @param {Object} path
+     * @returns {Boolean} Whether the file was written
+     */
+    writeGeminiMd(workspace, fs, path) {
+        const file = path.join(workspace, 'GEMINI.md');
+
+        if (fs.existsSync(file)) {
+            return false
+        }
+
+        fs.writeFileSync(file, GEMINI_MD);
         return true
     },
 
@@ -261,6 +322,10 @@ export default {
 
         if (this.writeClaudeMd(workspace, fs, path)) {
             changed.push('CLAUDE.md')
+        }
+
+        if (this.writeGeminiMd(workspace, fs, path)) {
+            changed.push('GEMINI.md')
         }
 
         changed.push(...this.writeMcpConfigs(workspace, fs, path, {appName: resolvedAppName, useMemory}));

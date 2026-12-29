@@ -1,0 +1,19 @@
+# The shared evaluator checks the current pull request and its head. No checkout or local approval step.
+name: Release held runs
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize]
+
+permissions:
+  actions: write
+  contents: read
+  issues: read
+  pull-requests: read
+
+jobs:
+  release:
+    if: >-
+      github.event.pull_request.user.type != 'Bot' &&
+      !contains(fromJSON('["COLLABORATOR","MEMBER","OWNER"]'), github.event.pull_request.author_association)
+    uses: neomjs/neo/.github/workflows/release-held-runs.yml@e148d02139d389844896389746debe921e3516e4
