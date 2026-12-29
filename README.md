@@ -75,6 +75,15 @@ Choose the themes:
 Add the API docs of the engine and your own classes (their data comes from `npm run generate-docs-json`):
 > npx neo-app --docs
 
+Write the workspace files without running `npm install`, generating `AGENTS.md` or building the themes (for offline,
+air-gapped or CI smoke runs). The generator prints the follow-up commands to finish the setup yourself:
+> npx neo-app --skip-install
+
+Print how long each phase (`scaffold`, `npm install`, `agent layer`, `theme build`) and the whole run took:
+> npx neo-app --timing
+
+`--verbose` prints the same per-phase timings.
+
 Add a Playwright smoke test scaffold (`playwright.config.mjs`, `test/playwright/smoke.spec.mjs` and an `npm test` script):
 > npx neo-app --with-tests
 
