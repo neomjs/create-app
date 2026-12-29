@@ -106,6 +106,19 @@ zero uncaught `pageerror` or `console.error` events. `npm test` installs the bui
 `neo.buildTools`) on its first run. Install Chromium once before the first run:
 > npx playwright install chromium
 
+Scaffold production deployment files for a workspace (`dist/production` is the publish root for every target):
+> npx neo-app --deploy github-pages
+>
+> npx neo-app --deploy cloudflare-pages
+>
+> npx neo-app --deploy docker-nginx
+
+- `github-pages` writes `.github/workflows/deploy-pages.yml`: installs locked deps, runs `npm run build-all`, uploads `dist/production` and deploys with `actions/deploy-pages`.
+- `cloudflare-pages` writes `wrangler.jsonc` (with `assets.directory` at `./dist/production`) and `_headers` serving `.mjs` as `application/javascript` with caching rules for hashed chunks.
+- `docker-nginx` writes a multi-stage `Dockerfile` (Node build stage running `npm ci && npm run build-all`, then `nginx:alpine` serving `dist/production`) and `nginx.conf` with gzip, `.mjs` MIME mapping and SPA fallback.
+
+Pass `-w <dir>` to add deploy files to an existing workspace (the generator writes only the missing deploy files and exits). Existing deploy files are kept, never overwritten.
+
 For a script or coding agent without an interactive terminal, supply all four answers.
 Use `-s false` to skip starting the server after the build.
 
