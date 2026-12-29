@@ -59,4 +59,4 @@ jobs:
           !contains(fromJSON('["COLLABORATOR","MEMBER","OWNER"]'), github.event.pull_request.author_association)
         )
       )
-    uses: neomjs/neo/.github/workflows/claim-responder.yml@e148d02139d389844896389746debe921e3516e4
+    uses: neomjs/neo/.github/workflows/claim-responder.yml@69856d6214bbd3b18a7498c2948164d815630814
