@@ -99,7 +99,8 @@ try {
                 ? ['-q', '/dev/null', process.execPath, generator, '--list-templates']
                 : ['-qec', command, '/dev/null'],
             script  = spawnSync('script', args, {
-                cwd: root, encoding: 'utf8', stdio: 'pipe', timeout: 5000
+                // Passive stdin: a non-TTY stdin such as a socket makes macOS `script` fail in tcgetattr()
+                cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 5000
             });
 
         if (!script.error) {
