@@ -123,6 +123,12 @@ Leave all of that out:
 Add it to a workspace you already have (it changes nothing else, and keeps an existing `AGENTS.md`, `CLAUDE.md`, or `GEMINI.md`):
 > npx neo-app --agent-only -w workspace
 
+Refresh an existing workspace's coding-agent layer safely — upgrades a stale `neo-agent-skills` range (never downgrading newer or custom specifiers), ensures `scripts.prepare` materializes the app skills, and adds any missing MCP server entries while preserving custom servers and your edited `AGENTS.md`:
+> npx neo-app --agent-only --sync -w workspace
+
+To also regenerate an existing `AGENTS.md` (prints a warning before overwriting):
+> npx neo-app --agent-only --sync --force-agents-md -w workspace
+
 Opt into standalone cross-harness persistent memory (`neo-memory-core`):
 > npx neo-app --memory
 

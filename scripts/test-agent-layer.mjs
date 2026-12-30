@@ -14,7 +14,9 @@ import createAgentLayer, {
     AI_CLIENT_ENVIRONMENT,
     MEMORY_CORE_PACKAGE,
     NEURAL_LINK_PACKAGE,
+    parseSimpleSemver,
     resolveUseMemory,
+    shouldUpgradeSkillsRange,
     toWorkspaceSlug
 } from '../tasks/createAgentLayer.mjs';
 import createNeoConfigJson                                   from '../tasks/createNeoConfigJson.mjs';
@@ -364,6 +366,191 @@ try {
             'neural-link': {type: 'stdio', command: 'npx', args: ['-y', NEURAL_LINK_PACKAGE]},
             'memory-core': {type: 'stdio', command: 'npx', args: ['-y', MEMORY_CORE_PACKAGE, '--workspace', 'inputs-app']}
         });
+    }
+
+    // ── Pure-JS semver comparator for --agent-only --sync (AC1, zero-dep) ──────────────────────
+    {
+        assert.deepEqual(parseSimpleSemver('^2.33.2'), {major: 2, minor: 33, patch: 2, prerelease: null});
+        assert.deepEqual(parseSimpleSemver('~2.33.0'), {major: 2, minor: 33, patch: 0, prerelease: null});
+        assert.deepEqual(parseSimpleSemver('>=2.33.1'), {major: 2, minor: 33, patch: 1, prerelease: null});
+        assert.deepEqual(parseSimpleSemver('2.33.2-rc.1+build.5'), {major: 2, minor: 33, patch: 2, prerelease: ['rc', 1]});
+        for (const nonSimple of ['*', 'latest', 'next', 'file:../skills', 'workspace:*', 'github:neomjs/neo-agent-skills', '>=1.0.0 <3.0.0', '^2.10.0 || ^3.0.0', '<=2.33.2']) {
+            assert.equal(parseSimpleSemver(nonSimple), null, `non-simple specifier returns null: ${nonSimple}`);
+            assert.equal(shouldUpgradeSkillsRange(nonSimple, AGENT_SKILLS_RANGE), false, `preserves non-semver/complex specifier: ${nonSimple}`);
+        }
+
+        // Missing/empty or strictly older -> upgrade
+        for (const stale of [undefined, null, '', '   ', '^2.10.0', '~2.33.0', '2.33.1', '>=2.33.1', '=2.33.1', '^2.33.2-rc.1']) {
+            assert.equal(shouldUpgradeSkillsRange(stale, '^2.33.2'), true, `upgrades stale/missing range: ${String(stale)}`);
+        }
+        assert.equal(shouldUpgradeSkillsRange('2.33.2-alpha.2', '2.33.2-alpha.10'), true, 'numeric prerelease identifiers compare numerically');
+
+        // Equal or higher -> NEVER downgrade
+        for (const currentOrNewer of ['^2.33.2', '2.33.2', '~2.33.2', '>=2.33.2', '^2.34.0', '^3.0.0', '^9.0.0']) {
+            assert.equal(shouldUpgradeSkillsRange(currentOrNewer, '^2.33.2'), false, `never downgrades or churns: ${currentOrNewer}`);
+        }
+        assert.equal(shouldUpgradeSkillsRange('2.33.2-beta.1', '2.33.2-alpha.2'), false, 'higher prerelease is never downgraded');
+    }
+
+    // ── syncWorkspace: skills range upgrade / no-downgrade / prepare preservation (AC1) ────────
+    {
+        for (const stale of ['^2.10.0', '~2.33.0', '2.33.1']) {
+            const ws = path.join(root, `sync-stale-${stale.replace(/[^a-z0-9]/gi, '_')}`);
+            fs.mkdirSync(ws, {recursive: true});
+            fs.writeFileSync(path.join(ws, 'package.json'), JSON.stringify({
+                name           : 'stale-ws',
+                scripts        : {prepare: 'husky'},
+                devDependencies: {'neo-agent-skills': stale}
+            }, null, 4) + '\n');
+
+            const res = createAgentLayer.syncWorkspace(ws, fs, os, path);
+            assert.equal(res.packageJsonChanged, true, `${stale}: marks packageJsonChanged`);
+            assert.ok(res.changed.includes('package.json'), `${stale}: package.json in changed`);
+
+            const pkg = read(ws, 'package.json');
+            assert.equal(pkg.devDependencies['neo-agent-skills'], AGENT_SKILLS_RANGE, `${stale}: upgraded to AGENT_SKILLS_RANGE`);
+            assert.equal(pkg.scripts.prepare, 'husky && neo-agent-skills-materialize --audience app', `${stale}: custom prepare preserved with materialize appended`);
+        }
+
+        for (const keep of ['^2.34.0', '^3.0.0', '^9.0.0', '*', 'latest', 'file:../skills', 'workspace:*']) {
+            const ws = path.join(root, `sync-keep-${keep.replace(/[^a-z0-9]/gi, '_')}`);
+            fs.mkdirSync(ws, {recursive: true});
+            fs.writeFileSync(path.join(ws, 'package.json'), JSON.stringify({
+                name           : 'keep-ws',
+                scripts        : {prepare: 'neo-agent-skills-materialize --audience app'},
+                devDependencies: {'neo-agent-skills': keep}
+            }, null, 4) + '\n');
+
+            const res = createAgentLayer.syncWorkspace(ws, fs, os, path);
+            assert.equal(res.packageJsonChanged, false, `${keep}: package.json stays unchanged`);
+            assert.ok(res.preserved.includes('package.json'), `${keep}: package.json in preserved`);
+            assert.equal(read(ws, 'package.json').devDependencies['neo-agent-skills'], keep, `${keep}: specifier preserved untouched`);
+        }
+    }
+
+    // ── syncWorkspace + writeMcpConfigs: preserves custom servers across all 4 MCP configs & repairs .codex/config.toml (AC2 & AC4) ─
+    {
+        const ws = path.join(root, 'sync-mcp-all');
+        fs.mkdirSync(path.join(ws, 'apps', 'demo'), {recursive: true});
+        fs.mkdirSync(path.join(ws, '.codex'), {recursive: true});
+        fs.mkdirSync(path.join(ws, '.vscode'), {recursive: true});
+        fs.mkdirSync(path.join(ws, '.cursor'), {recursive: true});
+
+        fs.writeFileSync(path.join(ws, 'package.json'), JSON.stringify({
+            name           : 'sync-demo',
+            scripts        : {prepare: 'husky'},
+            devDependencies: {'neo-agent-skills': '^2.10.0'}
+        }, null, 4) + '\n');
+        fs.writeFileSync(path.join(ws, 'apps', 'demo', 'neo-config.json'), JSON.stringify({useAiClient: false}, null, 4));
+        fs.writeFileSync(path.join(ws, 'AGENTS.md'), '# Custom AGENTS\nKeep me.\n');
+        fs.writeFileSync(path.join(ws, '.mcp.json'), JSON.stringify({
+            mcpServers: {custom: {command: 'npx', args: ['-y', 'custom-mcp']}}
+        }, null, 4) + '\n');
+        fs.writeFileSync(path.join(ws, '.codex', 'config.toml'), '[mcp_servers.custom]\ncommand = "npx"\nargs    = ["-y", "custom-mcp"]\n');
+        fs.writeFileSync(path.join(ws, '.vscode', 'mcp.json'), JSON.stringify({
+            servers: {custom: {type: 'stdio', command: 'npx', args: ['-y', 'custom-mcp']}}
+        }, null, 4) + '\n');
+        fs.writeFileSync(path.join(ws, '.cursor', 'mcp.json'), JSON.stringify({
+            mcpServers: {custom: {command: 'npx', args: ['-y', 'custom-mcp']}}
+        }, null, 4) + '\n');
+
+        const first = createAgentLayer.syncWorkspace(ws, fs, os, path, {useMemory: false});
+        assert.equal(first.packageJsonChanged, true);
+        assert.deepEqual(first.changed.sort(), [
+            '.codex/config.toml',
+            '.cursor/mcp.json',
+            '.mcp.json',
+            '.vscode/mcp.json',
+            'CLAUDE.md',
+            'GEMINI.md',
+            'package.json'
+        ]);
+        assert.deepEqual(first.preserved, [path.join('apps', 'demo', 'neo-config.json')]);
+
+        // Verify custom servers preserved and neural-link added across all 4 configs (including .codex/config.toml!)
+        assert.deepEqual(read(ws, '.mcp.json').mcpServers, {
+            custom       : {command: 'npx', args: ['-y', 'custom-mcp']},
+            'neural-link': {command: 'npx', args: ['-y', NEURAL_LINK_PACKAGE]}
+        });
+        assert.equal(
+            fs.readFileSync(path.join(ws, '.codex', 'config.toml'), 'utf-8'),
+            '[mcp_servers.custom]\ncommand = "npx"\nargs    = ["-y", "custom-mcp"]\n\n' +
+            `[mcp_servers.neural-link]\ncommand = "npx"\nargs    = ["-y", "${NEURAL_LINK_PACKAGE}"]\n`
+        );
+        assert.deepEqual(read(ws, '.vscode', 'mcp.json').servers, {
+            custom       : {type: 'stdio', command: 'npx', args: ['-y', 'custom-mcp']},
+            'neural-link': {type: 'stdio', command: 'npx', args: ['-y', NEURAL_LINK_PACKAGE]}
+        });
+        assert.deepEqual(read(ws, '.cursor', 'mcp.json').mcpServers, {
+            custom       : {command: 'npx', args: ['-y', 'custom-mcp']},
+            'neural-link': {command: 'npx', args: ['-y', NEURAL_LINK_PACKAGE]}
+        });
+
+        // AGENTS.md preserved when force is false
+        assert.equal(createAgentLayer.generateAgentsMd(ws, fs, path, () => {
+            throw new Error('must not regenerate AGENTS.md without force')
+        }, 'npx', {useMemory: false, force: false}), false);
+        assert.equal(fs.readFileSync(path.join(ws, 'AGENTS.md'), 'utf-8'), '# Custom AGENTS\nKeep me.\n');
+
+        // AC4: Second sync run is 100% idempotent (0 changes, byte-identical files)
+        const filesToCheck = ['package.json', 'CLAUDE.md', 'GEMINI.md', 'AGENTS.md', '.mcp.json', '.codex/config.toml', '.vscode/mcp.json', '.cursor/mcp.json'];
+        const before = Object.fromEntries(filesToCheck.map(rel => [rel, fs.readFileSync(path.join(ws, rel), 'utf-8')]));
+
+        const second = createAgentLayer.syncWorkspace(ws, fs, os, path, {useMemory: false});
+        assert.equal(second.packageJsonChanged, false);
+        assert.deepEqual(second.changed, [], 'second sync run reports 0 changes');
+        assert.deepEqual(second.preserved.sort(), [
+            '.codex/config.toml',
+            '.cursor/mcp.json',
+            '.mcp.json',
+            '.vscode/mcp.json',
+            'CLAUDE.md',
+            'GEMINI.md',
+            path.join('apps', 'demo', 'neo-config.json'),
+            'package.json'
+        ]);
+        for (const rel of filesToCheck) {
+            assert.equal(fs.readFileSync(path.join(ws, rel), 'utf-8'), before[rel], `${rel} stays byte-identical on second sync`);
+        }
+
+        // Sync with useMemory: true appends memory-core to .codex/config.toml and JSON configs idempotently
+        const withMem = createAgentLayer.syncWorkspace(ws, fs, os, path, {useMemory: true});
+        assert.deepEqual(withMem.changed.sort(), ['.codex/config.toml', '.cursor/mcp.json', '.mcp.json', '.vscode/mcp.json']);
+        assert.equal(
+            fs.readFileSync(path.join(ws, '.codex', 'config.toml'), 'utf-8'),
+            '[mcp_servers.custom]\ncommand = "npx"\nargs    = ["-y", "custom-mcp"]\n\n' +
+            `[mcp_servers.neural-link]\ncommand = "npx"\nargs    = ["-y", "${NEURAL_LINK_PACKAGE}"]\n\n` +
+            `[mcp_servers.memory-core]\ncommand = "npx"\nargs    = ["-y", "${MEMORY_CORE_PACKAGE}", "--workspace", "sync-demo"]\n`
+        );
+        const withMemRepeat = createAgentLayer.syncWorkspace(ws, fs, os, path, {useMemory: true});
+        assert.deepEqual(withMemRepeat.changed, [], 'second useMemory sync reports 0 changes');
+
+        // Quoted [mcp_servers."neural-link"] in .codex/config.toml is recognized and not duplicated
+        const quotedWs = path.join(root, 'codex-quoted');
+        fs.mkdirSync(path.join(quotedWs, '.codex'), {recursive: true});
+        const quotedToml = '[mcp_servers."neural-link"]\ncommand = "npx"\nargs = ["-y", "neo-neural-link"]\n';
+        fs.writeFileSync(path.join(quotedWs, '.codex', 'config.toml'), quotedToml);
+        const quotedWritten = createAgentLayer.writeMcpConfigs(quotedWs, fs, path, {useMemory: false});
+        assert.ok(!quotedWritten.includes('.codex/config.toml'), 'quoted neural-link header is recognized');
+        assert.equal(fs.readFileSync(path.join(quotedWs, '.codex', 'config.toml'), 'utf-8'), quotedToml);
+
+        // AC3: generateAgentsMd with force: true prints a warning and regenerates AGENTS.md
+        const warnings = [],
+              origWarn = console.warn;
+        console.warn = msg => warnings.push(String(msg));
+        try {
+            const regenerated = createAgentLayer.generateAgentsMd(ws, fs, path, () => {
+                fs.writeFileSync(path.join(ws, 'AGENTS.md'), '# Regenerated AGENTS\n');
+                return {status: 0}
+            }, 'npx', {useMemory: false, force: true});
+
+            assert.equal(regenerated, true, 'force: true regenerates AGENTS.md');
+        } finally {
+            console.warn = origWarn;
+        }
+        assert.equal(warnings.length, 1, 'prints exactly one overwrite warning');
+        assert.match(warnings[0], /overwriting existing AGENTS\.md.*--force-agents-md/);
+        assert.equal(fs.readFileSync(path.join(ws, 'AGENTS.md'), 'utf-8'), '# Regenerated AGENTS\n');
     }
 } finally {
     fs.rmSync(root, {force: true, recursive: true});

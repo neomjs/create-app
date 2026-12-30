@@ -22,6 +22,8 @@ import {declareTools, missingBuildTools}  from '../resources/addBuildTools.mjs';
 import {ADD_BUILD_TOOLS, FIRST_RUN,
         NEEDS_BUILD_TOOLS}                from '../tasks/createPackageJson.mjs';
 import createServerScript                 from '../tasks/createServerScript.mjs';
+import {AGENT_SKILLS_RANGE,
+        NEURAL_LINK_PACKAGE}              from '../tasks/createAgentLayer.mjs';
 
 const
     generator   = fileURLToPath(new URL('../tasks/neo-app.mjs', import.meta.url)),
@@ -909,6 +911,93 @@ try {
         const retryApps = JSON.parse(fs.readFileSync(path.join(retryDir, 'buildScripts/myApps.json'), 'utf-8'));
         assert.equal(retryApps.apps.filter(a => a === 'RetryApp').length, 1, 'myApps.json lists RetryApp exactly once');
         assert.doesNotMatch(retrySecond.stdout, /Overriding/, 'no Overriding warning printed');
+    }
+
+    // ── --agent-only --sync & --force-agents-md CLI contract (#137) ──────────────────────────────────────────────
+    {
+        const syncBin = path.join(root, 'sync-bin'),
+              syncLog = path.join(root, 'sync-calls.log');
+
+        write(path.join(syncBin, 'npm'), [
+            '#!/bin/sh',
+            'echo npm >> "$SYNC_CALL_LOG"',
+            'mkdir -p node_modules/neo-agent-skills',
+            'exit 0',
+            ''
+        ].join('\n'));
+        write(path.join(syncBin, 'npx'), [
+            '#!/bin/sh',
+            'echo npx >> "$SYNC_CALL_LOG"',
+            'printf "# Fresh AGENTS.md\\n" > AGENTS.md',
+            'exit 0',
+            ''
+        ].join('\n'));
+        fs.chmodSync(path.join(syncBin, 'npm'), 0o755);
+        fs.chmodSync(path.join(syncBin, 'npx'), 0o755);
+
+        const syncEnv   = {...process.env, SYNC_CALL_LOG: syncLog, PATH: syncBin + path.delimiter + process.env.PATH},
+              readCalls = () => fs.existsSync(syncLog) ? fs.readFileSync(syncLog, 'utf-8').split('\n').filter(Boolean) : [];
+
+        // Flag validation: --sync without --agent-only, --force-agents-md without --agent-only --sync
+        const syncAlone = spawnSync(process.execPath, [generator, '--sync', '-w', 'any'], {cwd: root, encoding: 'utf-8', env: syncEnv});
+        assert.equal(syncAlone.status, 1, '--sync without --agent-only fails fast');
+        assert.match(syncAlone.stderr, /--sync requires --agent-only/);
+
+        const forceAlone = spawnSync(process.execPath, [generator, '--force-agents-md', '-w', 'any'], {cwd: root, encoding: 'utf-8', env: syncEnv});
+        assert.equal(forceAlone.status, 1, '--force-agents-md without --agent-only --sync fails fast');
+        assert.match(forceAlone.stderr, /--force-agents-md requires --agent-only --sync/);
+
+        const forceWithoutSync = spawnSync(process.execPath, [generator, '--agent-only', '--force-agents-md', '-w', 'any'], {cwd: root, encoding: 'utf-8', env: syncEnv});
+        assert.equal(forceWithoutSync.status, 1, '--agent-only --force-agents-md without --sync fails fast');
+        assert.match(forceWithoutSync.stderr, /--force-agents-md requires --agent-only --sync/);
+
+        const syncWithSkip = spawnSync(process.execPath, [generator, '--agent-only', '--sync', '--skip-install', '-w', 'any'], {cwd: root, encoding: 'utf-8', env: syncEnv});
+        assert.equal(syncWithSkip.status, 1, '--agent-only --sync --skip-install fails fast');
+        assert.match(syncWithSkip.stderr, /--agent-only .*--skip-install/);
+        assert.deepEqual(readCalls(), [], 'rejected flag combos invoke neither npm nor npx');
+
+        // End-to-end --agent-only --sync on a stale workspace
+        const syncWs = path.join(root, 'cli-sync-ws');
+        write(path.join(syncWs, 'package.json'), JSON.stringify({
+            name           : 'cli-sync-ws',
+            scripts        : {prepare: 'husky'},
+            devDependencies: {'neo-agent-skills': '^2.10.0'}
+        }, null, 4) + '\n');
+        write(path.join(syncWs, 'AGENTS.md'), '# My Custom AGENTS\n');
+        write(path.join(syncWs, '.codex/config.toml'), '[mcp_servers.custom]\ncommand = "npx"\nargs    = ["-y", "custom-mcp"]\n');
+        write(path.join(syncWs, '.mcp.json'), JSON.stringify({mcpServers: {custom: {command: 'npx', args: ['-y', 'custom-mcp']}}}, null, 4) + '\n');
+
+        const run1 = spawnSync(process.execPath, [generator, '--agent-only', '--sync', '-w', syncWs], {cwd: root, encoding: 'utf-8', env: syncEnv});
+        assert.equal(run1.status, 0, `first --agent-only --sync succeeds: ${run1.stderr}`);
+        assert.match(run1.stdout, /Synced the coding-agent layer:/);
+        assert.match(run1.stdout, /preserved:.*AGENTS\.md/);
+        assert.deepEqual(readCalls(), ['npm'], 'first sync runs npm install and skips npx when AGENTS.md exists');
+        assert.equal(JSON.parse(fs.readFileSync(path.join(syncWs, 'package.json'), 'utf-8')).devDependencies['neo-agent-skills'], AGENT_SKILLS_RANGE);
+        assert.equal(JSON.parse(fs.readFileSync(path.join(syncWs, 'package.json'), 'utf-8')).scripts.prepare, 'husky && neo-agent-skills-materialize --audience app');
+        assert.equal(fs.readFileSync(path.join(syncWs, 'AGENTS.md'), 'utf-8'), '# My Custom AGENTS\n', 'customized AGENTS.md preserved');
+        assert.match(fs.readFileSync(path.join(syncWs, '.codex/config.toml'), 'utf-8'), /\[mcp_servers\.custom\]/);
+        assert.match(fs.readFileSync(path.join(syncWs, '.codex/config.toml'), 'utf-8'), new RegExp(`\\[mcp_servers\\.neural-link\\][\\s\\S]*${NEURAL_LINK_PACKAGE}`));
+
+        // Second run: 0 changes, zero extra npm/npx calls, byte-identical files
+        const beforeRun2 = Object.fromEntries(
+            ['package.json', 'AGENTS.md', 'CLAUDE.md', 'GEMINI.md', '.mcp.json', '.codex/config.toml', '.vscode/mcp.json', '.cursor/mcp.json']
+                .map(rel => [rel, fs.readFileSync(path.join(syncWs, rel), 'utf-8')])
+        );
+        const run2 = spawnSync(process.execPath, [generator, '--agent-only', '--sync', '-w', syncWs], {cwd: root, encoding: 'utf-8', env: syncEnv});
+        assert.equal(run2.status, 0, `second --agent-only --sync succeeds: ${run2.stderr}`);
+        assert.match(run2.stdout, /Agent layer is already up to date \(0 changes\)\./);
+        assert.deepEqual(readCalls(), ['npm'], 'idempotent second sync invokes neither npm nor npx');
+        for (const [rel, content] of Object.entries(beforeRun2)) {
+            assert.equal(fs.readFileSync(path.join(syncWs, rel), 'utf-8'), content, `${rel} stays byte-identical on second CLI sync`);
+        }
+
+        // Third run with --force-agents-md: warns and regenerates AGENTS.md without re-running npm
+        const run3 = spawnSync(process.execPath, [generator, '--agent-only', '--sync', '--force-agents-md', '-w', syncWs], {cwd: root, encoding: 'utf-8', env: syncEnv});
+        assert.equal(run3.status, 0, `--force-agents-md succeeds: ${run3.stderr}`);
+        assert.match(run3.stderr, /overwriting existing AGENTS\.md.*--force-agents-md/);
+        assert.match(run3.stdout, /Synced the coding-agent layer: AGENTS\.md/);
+        assert.deepEqual(readCalls(), ['npm', 'npx'], '--force-agents-md invokes npx to regenerate AGENTS.md without re-running npm');
+        assert.equal(fs.readFileSync(path.join(syncWs, 'AGENTS.md'), 'utf-8'), '# Fresh AGENTS.md\n');
     }
 } finally {
     fs.rmSync(root, {recursive: true, force: true})
