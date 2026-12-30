@@ -98,7 +98,7 @@ program
     .option('--with-tests',                                 'add a Playwright smoke test scaffold (playwright.config.mjs, test/playwright/smoke.spec.mjs, npm test)')
     .option('--no-agent',                                   'skip the coding-agent layer (AGENTS.md, CLAUDE.md, the app skills, the Neural Link in development)')
     .option('--agent-only',                                 'add the coding-agent layer to the existing workspace named by -w, then exit')
-    .option('--sync',                                       'refresh neo-agent-skills range and missing MCP configs in an existing workspace (requires --agent-only)')
+    .option('--sync',                                       'refresh neo-agent-skills, skill links, and missing MCP configs in an existing workspace (requires --agent-only)')
     .option('--force-agents-md',                            'overwrite existing AGENTS.md during --agent-only --sync (with warning)')
     .option('--skip-install',                               'write the workspace files without running npm install, AGENTS.md generation or the theme build')
     .option('--timing',                                     'print per-phase elapsed durations at completion')
@@ -182,45 +182,35 @@ if (programOpts.info) {
         process.exit(1);
     }
 
-    if (programOpts.sync) {
+    const
+        {forceAgentsMd: force, sync}       = programOpts,
+        options                            = {appName: programOpts.appName, useMemory},
+        {changed, preserved, skipped = []} = sync
+            ? createAgentLayer.syncWorkspace(workspace, fs, os, path, options)
+            : {changed: createAgentLayer.addToWorkspace(workspace, fs, os, path, options), preserved: []};
+
+    // Always install so an already-bumped range upgrades node_modules and prepare re-materializes skill links.
+    assertStepOk(
+        spawnSync(npmCmd, ['i'], {encoding: 'utf-8', env: process.env, cwd: workspace, shell: true, stdio: 'inherit'}),
+        'npm install',
+        workspace
+    );
+
+    (createAgentLayer.generateAgentsMd(workspace, fs, path, spawnSync, npxCmd, {force: Boolean(force), useMemory}) ? changed : preserved).push('AGENTS.md');
+
+    if (sync) {
         const
-            {changed, preserved, packageJsonChanged} = createAgentLayer.syncWorkspace(workspace, fs, os, path, {appName: programOpts.appName, useMemory}),
-            skillsInstalled                          = fs.existsSync(path.join(workspace, 'node_modules', 'neo-agent-skills'));
-
-        if (packageJsonChanged || !skillsInstalled) {
-            assertStepOk(
-                spawnSync(npmCmd, ['i'], {encoding: 'utf-8', env: process.env, cwd: workspace, shell: true, stdio: 'inherit'}),
-                'npm install',
-                workspace
-            );
-        }
-
-        if (createAgentLayer.generateAgentsMd(workspace, fs, path, spawnSync, npxCmd, {useMemory, force: Boolean(programOpts.forceAgentsMd)})) {
-            changed.push('AGENTS.md');
-        } else if (fs.existsSync(path.join(workspace, 'AGENTS.md'))) {
-            preserved.push('AGENTS.md');
-        }
+            keptNote    = preserved.length ? ` (preserved: ${preserved.join(', ')})` : '',
+            skippedNote = skipped.length ? ` (skipped — could not parse: ${skipped.join(', ')})` : '';
 
         if (changed.length) {
-            const preservedNote = preserved.length ? ` (preserved: ${preserved.join(', ')})` : '';
-            console.log(`Synced the coding-agent layer: ${changed.join(', ')}${preservedNote}`);
+            console.log(`Synced the coding-agent layer: ${changed.join(', ')}${keptNote}${skippedNote}`);
+        } else if (skipped.length) {
+            console.log(`Agent layer sync made 0 changes; skipped unparseable config(s): ${skipped.join(', ')}.${preserved.length ? ` Preserved: ${preserved.join(', ')}` : ''}`);
         } else {
-            const preservedNote = preserved.length ? ` Preserved: ${preserved.join(', ')}` : '';
-            console.log(`Agent layer is already up to date (0 changes).${preservedNote}`);
+            console.log(`Agent layer is already up to date (0 changes).${preserved.length ? ` Preserved: ${preserved.join(', ')}` : ''}`);
         }
     } else {
-        const changed = createAgentLayer.addToWorkspace(workspace, fs, os, path, {appName: programOpts.appName, useMemory});
-
-        assertStepOk(
-            spawnSync(npmCmd, ['i'], {encoding: 'utf-8', env: process.env, cwd: workspace, shell: true, stdio: 'inherit'}),
-            'npm install',
-            workspace
-        );
-
-        if (createAgentLayer.generateAgentsMd(workspace, fs, path, spawnSync, npxCmd, {useMemory})) {
-            changed.push('AGENTS.md');
-        }
-
         console.log(changed.length ? `Added the coding-agent layer: ${changed.join(', ')}` : 'The workspace already has the coding-agent layer.');
     }
 } else {

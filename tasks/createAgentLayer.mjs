@@ -68,104 +68,22 @@ export function resolveUseMemory(value) {
     return value === true || value === 'yes'
 }
 
-const
-    SIMPLE_SEMVER_RE = /^(?:\^|~|>=|=)?\s*v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/,
-    compareSemver    = (a, b) => {
-        for (const key of ['major', 'minor', 'patch']) {
-            if (a[key] !== b[key]) {
-                return a[key] < b[key] ? -1 : 1
-            }
-        }
-
-        if (!a.prerelease && !b.prerelease) {
-            return 0
-        }
-        if (!a.prerelease) {
-            return 1
-        }
-        if (!b.prerelease) {
-            return -1
-        }
-
-        const len = Math.min(a.prerelease.length, b.prerelease.length);
-
-        for (let i = 0; i < len; i++) {
-            const left  = a.prerelease[i],
-                  right = b.prerelease[i];
-
-            if (left === right) {
-                continue
-            }
-
-            const leftNum  = typeof left === 'number',
-                  rightNum = typeof right === 'number';
-
-            if (leftNum && rightNum) {
-                return left < right ? -1 : 1
-            }
-            if (leftNum !== rightNum) {
-                return leftNum ? -1 : 1
-            }
-            return left < right ? -1 : 1
-        }
-
-        if (a.prerelease.length === b.prerelease.length) {
-            return 0
-        }
-
-        return a.prerelease.length < b.prerelease.length ? -1 : 1
-    };
-
 /**
- * @summary Parses a single simple semver range (`^`, `~`, `>=`, `=`, or exact `x.y.z`, with optional prerelease/build).
- * Returns `null` for non-semver specifiers, wildcards, dist-tags, local/git paths, or compound ranges.
- * @param {String} range
- * @returns {{major: Number, minor: Number, patch: Number, prerelease: (Array<Number|String>|null)}|null}
- */
-export function parseSimpleSemver(range) {
-    if (typeof range !== 'string') {
-        return null
-    }
-
-    const match = SIMPLE_SEMVER_RE.exec(range.trim());
-
-    if (!match) {
-        return null
-    }
-
-    const prerelease = match[4]
-        ? match[4].split('.').map(part => /^\d+$/.test(part) ? Number(part) : part)
-        : null;
-
-    return {
-        major: Number(match[1]),
-        minor: Number(match[2]),
-        patch: Number(match[3]),
-        prerelease
-    }
-}
-
-/**
- * @summary Decides whether a workspace's `neo-agent-skills` specifier should be upgraded to `targetRange`.
- * Missing/empty specifiers upgrade; lower simple semver specifiers upgrade; equal/higher or non-semver/complex
- * specifiers (`*`, `latest`, `file:...`, `workspace:...`, compound ranges) are preserved untouched.
- * @param {String|undefined} currentRange
+ * @summary Decides whether a workspace's `neo-agent-skills` range is older than the one this release writes.
+ * Only missing values, `^`, `~`, `=`, and exact `x.y.z` versions can be stale. Everything else (`>=2.33.1`, `*`,
+ * `latest`, `file:...`, compound ranges) already tracks newer releases or was chosen intentionally, so it stays.
+ * @param {String|undefined} range
  * @param {String}           [targetRange=AGENT_SKILLS_RANGE]
  * @returns {Boolean}
  */
-export function shouldUpgradeSkillsRange(currentRange, targetRange = AGENT_SKILLS_RANGE) {
-    if (currentRange == null || (typeof currentRange === 'string' && currentRange.trim() === '')) {
-        return true
-    }
+export function shouldUpgradeSkillsRange(range, targetRange = AGENT_SKILLS_RANGE) {
+    const [current, target] = [range ?? '', targetRange].map(text => String(text).trim().replace(/^[\^~=]\s*/, ''));
 
-    const current = parseSimpleSemver(currentRange),
-          target  = parseSimpleSemver(targetRange);
-
-    if (!current || !target) {
-        return false
-    }
-
-    return compareSemver(current, target) < 0
+    return !current || (
+        /^\d+\.\d+\.\d+$/.test(current) &&
+        /^\d+\.\d+\.\d+$/.test(target) &&
+        current.localeCompare(target, 'en', {numeric: true}) < 0
+    )
 }
 
 /**
@@ -190,37 +108,148 @@ const
         '- After completing meaningful work, call `add_memory` (`prompt`, `decisionContext`, `response`) so subsequent sessions inherit durable context.'
     ].join('\n') + '\n',
     hasMemoryGuidance = text => /^## Persistent Memory \(neo-memory-core\)/m.test(text) || text.includes(MEMORY_CORE_PACKAGE),
-    hasCodexMcpServer = (toml, name) => {
-        const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        return new RegExp(`^\\s*\\[mcp_servers\\.(?:"${escaped}"|'${escaped}'|${escaped})(?:\\.|\\s*\\])`, 'm').test(toml)
+
+    stringifyJsonPreservingStyle = (before, data, fallbackEol = '\n') => {
+        const
+            indent = before.match(/^[ \t]+(?=")/m)?.[0] ?? 4,
+            eol    = before.includes('\r\n') ? '\r\n' : (before.includes('\n') ? '\n' : fallbackEol);
+
+        return JSON.stringify(data, null, indent).replaceAll('\n', eol) + eol
     },
-    MCP_CONFIG_FILES  = ['.mcp.json', '.codex/config.toml', '.vscode/mcp.json', '.cursor/mcp.json'],
+
+    tomlKey = key => {
+        const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        return `(?:${escaped}|"${escaped}"|'${escaped}')`
+    },
+
+    // Strips an unquoted `#` comment and returns the trimmed text plus net `[` minus `]` depth change outside strings.
+    scanTomlLine = raw => {
+        let quote = null, delta = 0, end = raw.length;
+
+        for (let i = 0; i < raw.length; i++) {
+            const ch = raw[i];
+            if (quote) {
+                if (ch === '\\' && quote === '"') i++;
+                else if (ch === quote) quote = null;
+            } else if (ch === '"' || ch === "'") {
+                quote = ch;
+            } else if (ch === '#') {
+                end = i;
+                break
+            } else if (ch === '[') {
+                delta++;
+            } else if (ch === ']') {
+                delta--;
+            }
+        }
+
+        return {text: raw.slice(0, end).trim(), delta}
+    },
+
+    // Scans Codex TOML once for structural validity and every valid spelling of `mcp_servers.<name>`.
+    inspectCodexToml = toml => {
+        const
+            mcpKey       = tomlKey('mcp_servers'),
+            mcpHeaderRe  = new RegExp(`^\\[\\s*${mcpKey}\\s*\\]$`),
+            rootInlineRe = new RegExp(`^${mcpKey}\\s*=\\s*\\{`),
+            entries      = [],
+            invalid      = {valid: false, rootInlineMcp: false, hasServer: () => false};
+
+        let section = '', arrayDepth = 0, multiQuote = null, rootInlineMcp = false;
+
+        for (const raw of toml.split(/\r?\n/)) {
+            if (multiQuote) {
+                if (raw.includes(multiQuote)) multiQuote = null;
+                continue
+            }
+
+            const {text: line, delta} = scanTomlLine(raw);
+            if (!line) continue;
+
+            if (arrayDepth > 0) {
+                if ((arrayDepth += delta) < 0) return invalid;
+                continue
+            }
+
+            if (line.startsWith('[')) {
+                const isArr = line.startsWith('[[');
+                if (isArr ? (!line.endsWith(']]') || !line.slice(2, -2).trim()) : (!line.endsWith(']') || !line.slice(1, -1).trim())) {
+                    return invalid
+                }
+                entries.push({header: true, line, section});
+                section = mcpHeaderRe.test(line) ? 'mcp_servers' : 'other';
+                continue
+            }
+
+            const eq = line.indexOf('=');
+            if (eq === -1) return invalid;
+
+            const rhs = line.slice(eq + 1).trim();
+            if (section === '' && rootInlineRe.test(line)) rootInlineMcp = true;
+            entries.push({header: false, line, section});
+
+            if ((rhs.startsWith('"""') && rhs.indexOf('"""', 3) === -1) || (rhs.startsWith("'''") && rhs.indexOf("'''", 3) === -1)) {
+                multiQuote = rhs.slice(0, 3);
+            } else if ((arrayDepth += scanTomlLine(rhs).delta) < 0) {
+                return invalid
+            }
+        }
+
+        if (multiQuote || arrayDepth !== 0) return invalid;
+
+        return {
+            valid: true,
+            rootInlineMcp,
+            hasServer(name) {
+                const
+                    nameKey     = tomlKey(name),
+                    tableRe     = new RegExp(`^\\[{1,2}\\s*${mcpKey}\\s*\\.\\s*${nameKey}(?:\\s*\\.|\\s*\\])`),
+                    rootDotRe   = new RegExp(`^${mcpKey}\\s*\\.\\s*${nameKey}(?:\\s*\\.|\\s*=)`),
+                    inlineKeyRe = new RegExp(`(?:^|[{,])\\s*${nameKey}\\s*=`),
+                    subKeyRe    = new RegExp(`^${nameKey}(?:\\s*\\.|\\s*=)`);
+
+                return entries.some(({header, line, section: s}) =>
+                    header ? tableRe.test(line)
+                        : s === '' ? rootDotRe.test(line) || (rootInlineRe.test(line) && inlineKeyRe.test(line))
+                            : s === 'mcp_servers' && subKeyRe.test(line)
+                )
+            }
+        }
+    },
 
     /**
-     * @summary Merges missing MCP server entries into a JSON config in a single pass without overwriting other servers or top-level keys. Skips malformed JSON.
-     * @param {String}  file
-     * @param {String}  serversKey
-     * @param {Object}  entries
-     * @param {Object}  fs
-     * @param {Object}  path
-     * @returns {Boolean}
+     * @summary Merges missing MCP server entries into a JSON config without overwriting other servers or top-level keys.
+     * Warns and returns `'skipped'` when the existing file cannot be parsed as a plain JSON object.
+     * @param {String} workspace
+     * @param {String} relPath
+     * @param {String} serversKey
+     * @param {Object} entries
+     * @param {Object} fs
+     * @param {Object} path
+     * @returns {'changed'|'preserved'|'skipped'}
      */
-    mergeJsonMcpServers = (file, serversKey, entries, fs, path) => {
+    mergeJsonMcpServers = (workspace, relPath, serversKey, entries, fs, path) => {
+        const file = path.join(workspace, relPath);
+
         if (!fs.existsSync(file)) {
             fs.mkdirSync(path.dirname(file), {recursive: true});
             fs.writeFileSync(file, JSON.stringify({[serversKey]: {...entries}}, null, 4) + '\n');
-            return true
+            return 'changed'
         }
 
+        const before = fs.readFileSync(file, 'utf-8');
         let parsed = null;
+
         try {
-            parsed = JSON.parse(fs.readFileSync(file, 'utf-8'));
+            parsed = JSON.parse(before);
         } catch {
-            return false
+            console.warn(`neo-app: ${relPath} is not valid plain JSON (e.g. comments or trailing commas); ${Object.keys(entries).join(' and ')} was not added.`);
+            return 'skipped'
         }
 
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-            return false
+            console.warn(`neo-app: ${relPath} is not a plain JSON object; ${Object.keys(entries).join(' and ')} was not added.`);
+            return 'skipped'
         }
 
         const servers = parsed[serversKey] && typeof parsed[serversKey] === 'object' && !Array.isArray(parsed[serversKey])
@@ -229,6 +258,7 @@ const
 
         let updated = false;
         const merged = {...servers};
+
         for (const [name, entry] of Object.entries(entries)) {
             if (!Object.hasOwn(merged, name)) {
                 merged[name] = entry;
@@ -237,17 +267,105 @@ const
         }
 
         if (!updated) {
-            return false
+            return 'preserved'
         }
 
         parsed[serversKey] = merged;
-        fs.writeFileSync(file, JSON.stringify(parsed, null, 4) + '\n');
-        return true
+        fs.writeFileSync(file, stringifyJsonPreservingStyle(before, parsed));
+        return 'changed'
+    },
+
+    /**
+     * @summary Creates or appends missing MCP server blocks to `.codex/config.toml` while recognizing every valid TOML
+     * declaration spelling and skipping malformed or non-appendable TOML with an explicit warning.
+     * @param {String}  workspace
+     * @param {String}  relPath
+     * @param {Object}  blocks
+     * @param {String}  blocks.codexNeuralBlock
+     * @param {String}  [blocks.codexMemoryBlock]
+     * @param {Boolean} blocks.useMemory
+     * @param {Object}  fs
+     * @param {Object}  path
+     * @returns {'changed'|'preserved'|'skipped'}
+     */
+    mergeCodexMcpServers = (workspace, relPath, {codexNeuralBlock, codexMemoryBlock, useMemory}, fs, path) => {
+        const file = path.join(workspace, relPath);
+
+        if (!fs.existsSync(file)) {
+            fs.mkdirSync(path.dirname(file), {recursive: true});
+            fs.writeFileSync(file, useMemory ? `${codexNeuralBlock}\n${codexMemoryBlock}` : codexNeuralBlock);
+            return 'changed'
+        }
+
+        const
+            existingToml  = fs.readFileSync(file, 'utf-8'),
+            expectedNames = useMemory ? ['neural-link', 'memory-core'] : ['neural-link'],
+            inspected     = inspectCodexToml(existingToml);
+
+        if (!inspected.valid) {
+            console.warn(`neo-app: ${relPath} could not be parsed as valid TOML; ${expectedNames.join(' and ')} was not added.`);
+            return 'skipped'
+        }
+
+        const
+            blocksToAppend = [],
+            missingNames   = [];
+
+        if (!inspected.hasServer('neural-link')) {
+            blocksToAppend.push(codexNeuralBlock);
+            missingNames.push('neural-link');
+        }
+        if (useMemory && !inspected.hasServer('memory-core')) {
+            blocksToAppend.push(codexMemoryBlock);
+            missingNames.push('memory-core');
+        }
+
+        if (blocksToAppend.length === 0) {
+            return 'preserved'
+        }
+
+        if (inspected.rootInlineMcp) {
+            console.warn(`neo-app: ${relPath} declares mcp_servers as an inline table; ${missingNames.join(' and ')} was not added.`);
+            return 'skipped'
+        }
+
+        const
+            joined   = blocksToAppend.join('\n'),
+            nextToml = existingToml.trim().length > 0 ? `${existingToml.trimEnd()}\n\n${joined}` : joined;
+
+        fs.writeFileSync(file, nextToml);
+        return 'changed'
+    },
+
+    // Single source of truth for all project MCP configs: creates, merges, preserves, or skips with warning.
+    syncMcpConfigs = (workspace, fs, path, {appName, useMemory = false} = {}) => {
+        const
+            slug             = useMemory ? toWorkspaceSlug(appName || path.basename(workspace)) : null,
+            memoryEntry      = useMemory ? {command: 'npx', args: ['-y', MEMORY_CORE_PACKAGE, '--workspace', slug]} : null,
+            codexNeuralBlock = `[mcp_servers.neural-link]\ncommand = "npx"\nargs    = ["-y", "${NEURAL_LINK_PACKAGE}"]\n`,
+            codexMemoryBlock = useMemory ? `[mcp_servers.memory-core]\ncommand = "npx"\nargs    = ["-y", "${MEMORY_CORE_PACKAGE}", "--workspace", "${slug}"]\n` : null,
+            neuralLinkEntry  = {command: 'npx', args: ['-y', NEURAL_LINK_PACKAGE]},
+            vscodeNeuralLink = {type: 'stdio', ...neuralLinkEntry},
+            vscodeMemory     = useMemory ? {type: 'stdio', command: 'npx', args: ['-y', MEMORY_CORE_PACKAGE, '--workspace', slug]} : null,
+            standardEntries  = useMemory ? {'neural-link': neuralLinkEntry, 'memory-core': memoryEntry} : {'neural-link': neuralLinkEntry},
+            vscodeEntries    = useMemory ? {'neural-link': vscodeNeuralLink, 'memory-core': vscodeMemory} : {'neural-link': vscodeNeuralLink},
+            out              = {changed: [], preserved: [], skipped: []};
+
+        for (const [relPath, status] of [
+            ['.mcp.json',          mergeJsonMcpServers(workspace, '.mcp.json', 'mcpServers', standardEntries, fs, path)],
+            ['.codex/config.toml', mergeCodexMcpServers(workspace, '.codex/config.toml', {codexNeuralBlock, codexMemoryBlock, useMemory}, fs, path)],
+            ['.vscode/mcp.json',   mergeJsonMcpServers(workspace, '.vscode/mcp.json', 'servers', vscodeEntries, fs, path)],
+            ['.cursor/mcp.json',   mergeJsonMcpServers(workspace, '.cursor/mcp.json', 'mcpServers', standardEntries, fs, path)]
+        ]) {
+            out[status].push(relPath);
+        }
+
+        return out
     };
 
 export default {
     /**
-     * @summary Creates missing project MCP configs and merges missing `neural-link` (plus `memory-core` when `useMemory` is enabled) into existing JSON and Codex TOML configs while preserving existing servers and top-level keys and skipping malformed JSON.
+     * @summary Creates missing project MCP configs and merges missing `neural-link` (plus `memory-core` when `useMemory` is enabled) into existing JSON and Codex TOML configs while preserving existing servers and top-level keys and skipping unparseable files with a warning.
      * @param {String}  workspace
      * @param {Object}  fs
      * @param {Object}  path
@@ -256,62 +374,8 @@ export default {
      * @param {Boolean} [options.useMemory=false]
      * @returns {String[]} The files it wrote or updated, relative to the workspace
      */
-    writeMcpConfigs(workspace, fs, path, {appName, useMemory = false} = {}) {
-        const
-            slug             = useMemory ? toWorkspaceSlug(appName || path.basename(workspace)) : null,
-            memoryEntry      = useMemory ? {command: 'npx', args: ['-y', MEMORY_CORE_PACKAGE, '--workspace', slug]} : null,
-            codexNeuralBlock = `[mcp_servers.neural-link]\ncommand = "npx"\nargs    = ["-y", "${NEURAL_LINK_PACKAGE}"]\n`,
-            codexMemoryBlock = useMemory ? `[mcp_servers.memory-core]\ncommand = "npx"\nargs    = ["-y", "${MEMORY_CORE_PACKAGE}", "--workspace", "${slug}"]\n` : null,
-            written          = [],
-            mcpFile          = path.join(workspace, '.mcp.json'),
-            codexFile        = path.join(workspace, '.codex/config.toml'),
-            vscodeFile       = path.join(workspace, '.vscode/mcp.json'),
-            cursorFile       = path.join(workspace, '.cursor/mcp.json'),
-            neuralLinkEntry  = {command: 'npx', args: ['-y', NEURAL_LINK_PACKAGE]},
-            vscodeNeuralLink = {type: 'stdio', ...neuralLinkEntry},
-            vscodeMemory     = useMemory ? {type: 'stdio', command: 'npx', args: ['-y', MEMORY_CORE_PACKAGE, '--workspace', slug]} : null,
-            standardEntries  = useMemory ? {'neural-link': neuralLinkEntry, 'memory-core': memoryEntry} : {'neural-link': neuralLinkEntry},
-            vscodeEntries    = useMemory ? {'neural-link': vscodeNeuralLink, 'memory-core': vscodeMemory} : {'neural-link': vscodeNeuralLink};
-
-        if (mergeJsonMcpServers(mcpFile, 'mcpServers', standardEntries, fs, path)) {
-            written.push('.mcp.json');
-        }
-
-        if (!fs.existsSync(codexFile)) {
-            fs.mkdirSync(path.dirname(codexFile), {recursive: true});
-            fs.writeFileSync(codexFile, useMemory ? `${codexNeuralBlock}\n${codexMemoryBlock}` : codexNeuralBlock);
-            written.push('.codex/config.toml');
-        } else {
-            const
-                existingToml   = fs.readFileSync(codexFile, 'utf-8'),
-                blocksToAppend = [];
-
-            if (!hasCodexMcpServer(existingToml, 'neural-link')) {
-                blocksToAppend.push(codexNeuralBlock);
-            }
-            if (useMemory && !hasCodexMcpServer(existingToml, 'memory-core')) {
-                blocksToAppend.push(codexMemoryBlock);
-            }
-
-            if (blocksToAppend.length > 0) {
-                const
-                    joined   = blocksToAppend.join('\n'),
-                    nextToml = existingToml.trim().length > 0 ? `${existingToml.trimEnd()}\n\n${joined}` : joined;
-
-                fs.writeFileSync(codexFile, nextToml);
-                written.push('.codex/config.toml');
-            }
-        }
-
-        if (mergeJsonMcpServers(vscodeFile, 'servers', vscodeEntries, fs, path)) {
-            written.push('.vscode/mcp.json');
-        }
-
-        if (mergeJsonMcpServers(cursorFile, 'mcpServers', standardEntries, fs, path)) {
-            written.push('.cursor/mcp.json');
-        }
-
-        return written
+    writeMcpConfigs(workspace, fs, path, options = {}) {
+        return syncMcpConfigs(workspace, fs, path, options).changed
     },
 
     /**
@@ -396,6 +460,54 @@ export default {
     },
 
     /**
+     * @summary Writes the parts of the coding-agent layer a workspace lacks (`useAiClient`, harness pointer files, and
+     * MCP configs) and reports which files changed, which were preserved, and which were skipped as unparseable.
+     * @param {String}  workspace
+     * @param {Object}  fs
+     * @param {Object}  path
+     * @param {Object}  [options={}]
+     * @param {String}  [options.appName]
+     * @param {Boolean} [options.useMemory=false]
+     * @returns {{changed: String[], preserved: String[], skipped: String[]}} Files relative to the workspace
+     */
+    addMissingFiles(workspace, fs, path, {appName, useMemory = false} = {}) {
+        const
+            appsDir   = path.join(workspace, 'apps'),
+            changed   = [],
+            preserved = [],
+            report    = (isWritten, file) => (isWritten ? changed : preserved).push(file);
+
+        for (const app of fs.existsSync(appsDir) ? fs.readdirSync(appsDir) : []) {
+            const configPath = path.join(appsDir, app, 'neo-config.json');
+
+            if (!fs.existsSync(configPath)) {
+                continue
+            }
+
+            const before    = fs.readFileSync(configPath, 'utf-8'),
+                  neoConfig = JSON.parse(before),
+                  isMissing = !('useAiClient' in neoConfig);
+
+            if (isMissing) {
+                neoConfig.useAiClient = AI_CLIENT_ENVIRONMENT;
+                fs.writeFileSync(configPath, JSON.stringify(neoConfig, null, before.match(/^[ \t]+(?=")/m)?.[0] ?? 4));
+            }
+
+            report(isMissing, path.join('apps', app, 'neo-config.json'));
+        }
+
+        report(this.writeClaudeMd(workspace, fs, path), 'CLAUDE.md');
+        report(this.writeGeminiMd(workspace, fs, path), 'GEMINI.md');
+
+        const mcp = syncMcpConfigs(workspace, fs, path, {appName, useMemory});
+
+        changed.push(...mcp.changed);
+        preserved.push(...mcp.preserved);
+
+        return {changed, preserved, skipped: mcp.skipped}
+    },
+
+    /**
      * @summary Adds the layer to an existing workspace (`--agent-only`): the skills dependency and its `prepare`, and
      * `useAiClient` in every app that does not set it. A key the workspace already sets is left as it is.
      * @param {String}  workspace
@@ -411,7 +523,8 @@ export default {
         const
             changed         = [],
             packageJsonPath = path.join(workspace, 'package.json'),
-            packageJson     = JSON.parse(fs.readFileSync(packageJsonPath, 'utf-8')),
+            before          = fs.readFileSync(packageJsonPath, 'utf-8'),
+            packageJson     = JSON.parse(before),
             resolvedAppName = appName || packageJson.name || path.basename(workspace);
 
         packageJson.scripts         ??= {};
@@ -420,46 +533,20 @@ export default {
         if (!packageJson.scripts.prepare && !packageJson.devDependencies['neo-agent-skills']) {
             Object.assign(packageJson.scripts, agentScripts);
             packageJson.devDependencies['neo-agent-skills'] = AGENT_SKILLS_RANGE;
-            fs.writeFileSync(packageJsonPath, JSON.stringify(packageJson, null, 4) + os.EOL);
-            changed.push('package.json')
+            fs.writeFileSync(packageJsonPath, stringifyJsonPreservingStyle(before, packageJson, os.EOL));
+            changed.push('package.json');
         }
 
-        const appsDir = path.join(workspace, 'apps');
-
-        for (const app of fs.existsSync(appsDir) ? fs.readdirSync(appsDir) : []) {
-            const configPath = path.join(appsDir, app, 'neo-config.json');
-
-            if (!fs.existsSync(configPath)) {
-                continue
-            }
-
-            const neoConfig = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
-
-            if (!('useAiClient' in neoConfig)) {
-                neoConfig.useAiClient = AI_CLIENT_ENVIRONMENT;
-                fs.writeFileSync(configPath, JSON.stringify(neoConfig, null, 4));
-                changed.push(path.join('apps', app, 'neo-config.json'))
-            }
-        }
-
-        if (this.writeClaudeMd(workspace, fs, path)) {
-            changed.push('CLAUDE.md')
-        }
-
-        if (this.writeGeminiMd(workspace, fs, path)) {
-            changed.push('GEMINI.md')
-        }
-
-        changed.push(...this.writeMcpConfigs(workspace, fs, path, {appName: resolvedAppName, useMemory}));
+        changed.push(...this.addMissingFiles(workspace, fs, path, {appName: resolvedAppName, useMemory}).changed);
 
         return changed
     },
 
     /**
-     * @summary Refreshes an existing workspace's coding-agent layer safely (`--agent-only --sync`): upgrades stale
-     * `neo-agent-skills` ranges without downgrading newer or non-semver specifiers, ensures `scripts.prepare` runs
-     * `neo-agent-skills-materialize`, fills missing `useAiClient` / harness pointer files / MCP server entries, and
-     * reports changed vs preserved files.
+     * @summary Refreshes an existing workspace's coding-agent layer (`--agent-only --sync`): upgrades stale
+     * `neo-agent-skills` ranges without downgrading newer, `>=`, or custom specifiers, ensures `scripts.prepare` runs
+     * `neo-agent-skills-materialize`, preserves `package.json` formatting, fills missing `useAiClient` / harness
+     * pointer files / MCP server entries, and reports changed, preserved, and skipped files.
      * @param {String}  workspace
      * @param {Object}  fs
      * @param {Object}  os
@@ -467,97 +554,38 @@ export default {
      * @param {Object}  [options={}]
      * @param {String}  [options.appName]
      * @param {Boolean} [options.useMemory=false]
-     * @returns {{changed: String[], preserved: String[], packageJsonChanged: Boolean}}
+     * @returns {{changed: String[], preserved: String[], skipped: String[]}} Files relative to the workspace
      */
     syncWorkspace(workspace, fs, os, path, {appName, useMemory = false} = {}) {
         const
-            changed         = [],
-            preserved       = [],
             packageJsonPath = path.join(workspace, 'package.json'),
-            packageJson     = JSON.parse(fs.readFileSync(packageJsonPath, 'utf-8')),
-            resolvedAppName = appName || packageJson.name || path.basename(workspace);
+            before          = fs.readFileSync(packageJsonPath, 'utf-8'),
+            packageJson     = JSON.parse(before),
+            resolvedAppName = appName || packageJson.name || path.basename(workspace),
+            scripts         = packageJson.scripts ??= {},
+            owner           = packageJson.dependencies?.['neo-agent-skills'] && !packageJson.devDependencies?.['neo-agent-skills'] ? 'dependencies' : 'devDependencies',
+            ranges          = packageJson[owner] ??= {},
+            isStale         = shouldUpgradeSkillsRange(ranges['neo-agent-skills']),
+            currentPrepare  = typeof scripts.prepare === 'string' ? scripts.prepare : '',
+            needsPrepare    = !currentPrepare.includes('neo-agent-skills-materialize');
 
-        let packageJsonChanged = false;
+        if (isStale) {
+            ranges['neo-agent-skills'] = AGENT_SKILLS_RANGE;
+        }
 
-        const hasDepSkills = Boolean(packageJson.dependencies && Object.hasOwn(packageJson.dependencies, 'neo-agent-skills')),
-              hasDevSkills = Boolean(packageJson.devDependencies && Object.hasOwn(packageJson.devDependencies, 'neo-agent-skills'));
+        if (needsPrepare) {
+            scripts.prepare = [currentPrepare.trim(), agentScripts.prepare].filter(Boolean).join(' && ');
+        }
 
-        if (hasDevSkills) {
-            if (shouldUpgradeSkillsRange(packageJson.devDependencies['neo-agent-skills'], AGENT_SKILLS_RANGE)) {
-                packageJson.devDependencies['neo-agent-skills'] = AGENT_SKILLS_RANGE;
-                packageJsonChanged = true;
-            }
-        } else if (hasDepSkills) {
-            if (shouldUpgradeSkillsRange(packageJson.dependencies['neo-agent-skills'], AGENT_SKILLS_RANGE)) {
-                packageJson.dependencies['neo-agent-skills'] = AGENT_SKILLS_RANGE;
-                packageJsonChanged = true;
-            }
+        const {changed, preserved, skipped} = this.addMissingFiles(workspace, fs, path, {appName: resolvedAppName, useMemory});
+
+        if (isStale || needsPrepare) {
+            fs.writeFileSync(packageJsonPath, stringifyJsonPreservingStyle(before, packageJson, os.EOL));
+            changed.unshift('package.json');
         } else {
-            packageJson.devDependencies ??= {};
-            packageJson.devDependencies['neo-agent-skills'] = AGENT_SKILLS_RANGE;
-            packageJsonChanged = true;
+            preserved.unshift('package.json');
         }
 
-        const currentPrepare = packageJson.scripts?.prepare;
-
-        if (!currentPrepare || typeof currentPrepare !== 'string' || currentPrepare.trim() === '') {
-            packageJson.scripts ??= {};
-            packageJson.scripts.prepare = agentScripts.prepare;
-            packageJsonChanged = true;
-        } else if (!currentPrepare.includes('neo-agent-skills-materialize')) {
-            packageJson.scripts.prepare = `${currentPrepare.trimEnd()} && ${agentScripts.prepare}`;
-            packageJsonChanged = true;
-        }
-
-        if (packageJsonChanged) {
-            fs.writeFileSync(packageJsonPath, JSON.stringify(packageJson, null, 4) + os.EOL);
-            changed.push('package.json');
-        } else {
-            preserved.push('package.json');
-        }
-
-        const appsDir = path.join(workspace, 'apps');
-
-        for (const app of fs.existsSync(appsDir) ? fs.readdirSync(appsDir) : []) {
-            const configPath = path.join(appsDir, app, 'neo-config.json');
-
-            if (!fs.existsSync(configPath)) {
-                continue
-            }
-
-            const relPath   = path.join('apps', app, 'neo-config.json'),
-                  neoConfig = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
-
-            if (!('useAiClient' in neoConfig)) {
-                neoConfig.useAiClient = AI_CLIENT_ENVIRONMENT;
-                fs.writeFileSync(configPath, JSON.stringify(neoConfig, null, 4));
-                changed.push(relPath);
-            } else {
-                preserved.push(relPath);
-            }
-        }
-
-        if (this.writeClaudeMd(workspace, fs, path)) {
-            changed.push('CLAUDE.md');
-        } else {
-            preserved.push('CLAUDE.md');
-        }
-
-        if (this.writeGeminiMd(workspace, fs, path)) {
-            changed.push('GEMINI.md');
-        } else {
-            preserved.push('GEMINI.md');
-        }
-
-        const mcpWritten = this.writeMcpConfigs(workspace, fs, path, {appName: resolvedAppName, useMemory});
-        changed.push(...mcpWritten);
-
-        for (const file of MCP_CONFIG_FILES) {
-            if (!mcpWritten.includes(file) && fs.existsSync(path.join(workspace, file))) {
-                preserved.push(file);
-            }
-        }
-
-        return {changed, preserved, packageJsonChanged}
+        return {changed, preserved, skipped}
     }
 };

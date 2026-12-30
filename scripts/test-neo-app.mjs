@@ -913,15 +913,31 @@ try {
         assert.doesNotMatch(retrySecond.stdout, /Overriding/, 'no Overriding warning printed');
     }
 
-    // ── --agent-only --sync & --force-agents-md CLI contract (#137) ──────────────────────────────────────────────
+    // ── --agent-only --sync & --force-agents-md CLI contract ────────────────────────────────────────────────────
     {
-        const syncBin = path.join(root, 'sync-bin'),
-              syncLog = path.join(root, 'sync-calls.log');
+        const syncBin        = path.join(root, 'sync-bin'),
+              syncLog        = path.join(root, 'sync-calls.log'),
+              npmWorkerPath  = path.join(root, 'sync-npm-worker.mjs'),
+              targetVersion  = AGENT_SKILLS_RANGE.replace(/^[\^~=]\s*/, '');
+
+        // Simulated npm install: resolves declared neo-agent-skills range into node_modules and runs prepare links.
+        write(npmWorkerPath, [
+            "import fs from 'node:fs';",
+            "const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));",
+            "const range = pkg.devDependencies?.['neo-agent-skills'] ?? pkg.dependencies?.['neo-agent-skills'] ?? '';",
+            "const ver = range.replace(/^[\\^~>=]+\\s*/, '') || '0.0.0';",
+            "fs.mkdirSync('node_modules/neo-agent-skills', {recursive: true});",
+            "fs.writeFileSync('node_modules/neo-agent-skills/package.json', JSON.stringify({name: 'neo-agent-skills', version: ver}) + '\\n');",
+            "if (pkg.scripts?.prepare?.includes('neo-agent-skills-materialize')) {",
+            "    fs.mkdirSync('.agents/skills/neo-app-authoring', {recursive: true});",
+            "    fs.mkdirSync('.claude/skills/neo-app-authoring', {recursive: true});",
+            "}"
+        ].join('\n'));
 
         write(path.join(syncBin, 'npm'), [
             '#!/bin/sh',
             'echo npm >> "$SYNC_CALL_LOG"',
-            'mkdir -p node_modules/neo-agent-skills',
+            `"${process.execPath}" "${npmWorkerPath}"`,
             'exit 0',
             ''
         ].join('\n'));
@@ -935,8 +951,9 @@ try {
         fs.chmodSync(path.join(syncBin, 'npm'), 0o755);
         fs.chmodSync(path.join(syncBin, 'npx'), 0o755);
 
-        const syncEnv   = {...process.env, SYNC_CALL_LOG: syncLog, PATH: syncBin + path.delimiter + process.env.PATH},
-              readCalls = () => fs.existsSync(syncLog) ? fs.readFileSync(syncLog, 'utf-8').split('\n').filter(Boolean) : [];
+        const syncEnv    = {...process.env, SYNC_CALL_LOG: syncLog, PATH: syncBin + path.delimiter + process.env.PATH},
+              readCalls  = () => fs.existsSync(syncLog) ? fs.readFileSync(syncLog, 'utf-8').split('\n').filter(Boolean) : [],
+              resetCalls = () => fs.rmSync(syncLog, {force: true});
 
         // Flag validation: --sync without --agent-only, --force-agents-md without --agent-only --sync
         const syncAlone = spawnSync(process.execPath, [generator, '--sync', '-w', 'any'], {cwd: root, encoding: 'utf-8', env: syncEnv});
@@ -978,7 +995,7 @@ try {
         assert.match(fs.readFileSync(path.join(syncWs, '.codex/config.toml'), 'utf-8'), /\[mcp_servers\.custom\]/);
         assert.match(fs.readFileSync(path.join(syncWs, '.codex/config.toml'), 'utf-8'), new RegExp(`\\[mcp_servers\\.neural-link\\][\\s\\S]*${NEURAL_LINK_PACKAGE}`));
 
-        // Second run: 0 changes, zero extra npm/npx calls, byte-identical files
+        // Second run: 0 file changes, npm install still runs, AGENTS.md never regenerated, files stay byte-identical
         const beforeRun2 = Object.fromEntries(
             ['package.json', 'AGENTS.md', 'CLAUDE.md', 'GEMINI.md', '.mcp.json', '.codex/config.toml', '.vscode/mcp.json', '.cursor/mcp.json']
                 .map(rel => [rel, fs.readFileSync(path.join(syncWs, rel), 'utf-8')])
@@ -986,18 +1003,127 @@ try {
         const run2 = spawnSync(process.execPath, [generator, '--agent-only', '--sync', '-w', syncWs], {cwd: root, encoding: 'utf-8', env: syncEnv});
         assert.equal(run2.status, 0, `second --agent-only --sync succeeds: ${run2.stderr}`);
         assert.match(run2.stdout, /Agent layer is already up to date \(0 changes\)\./);
-        assert.deepEqual(readCalls(), ['npm'], 'idempotent second sync invokes neither npm nor npx');
+        assert.deepEqual(readCalls(), ['npm', 'npm'], 'second sync still runs npm install and never spawns npx');
         for (const [rel, content] of Object.entries(beforeRun2)) {
             assert.equal(fs.readFileSync(path.join(syncWs, rel), 'utf-8'), content, `${rel} stays byte-identical on second CLI sync`);
         }
 
-        // Third run with --force-agents-md: warns and regenerates AGENTS.md without re-running npm
+        // Third run with --force-agents-md: warns and regenerates AGENTS.md
         const run3 = spawnSync(process.execPath, [generator, '--agent-only', '--sync', '--force-agents-md', '-w', syncWs], {cwd: root, encoding: 'utf-8', env: syncEnv});
         assert.equal(run3.status, 0, `--force-agents-md succeeds: ${run3.stderr}`);
         assert.match(run3.stderr, /overwriting existing AGENTS\.md.*--force-agents-md/);
         assert.match(run3.stdout, /Synced the coding-agent layer: AGENTS\.md/);
-        assert.deepEqual(readCalls(), ['npm', 'npx'], '--force-agents-md invokes npx to regenerate AGENTS.md without re-running npm');
+        assert.deepEqual(readCalls(), ['npm', 'npm', 'npm', 'npx'], '--force-agents-md runs npm install and regenerates AGENTS.md through npx');
         assert.equal(fs.readFileSync(path.join(syncWs, 'AGENTS.md'), 'utf-8'), '# Fresh AGENTS.md\n');
+
+        // Real-world sync cases: teammate-pulled package.json with stale node_modules
+        {
+            resetCalls();
+            const pulledWs = path.join(root, 'sync-pulled-ws');
+            write(path.join(pulledWs, 'package.json'), JSON.stringify({
+                name           : 'pulled-ws',
+                scripts        : {prepare: 'neo-agent-skills-materialize --audience app'},
+                devDependencies: {'neo-agent-skills': AGENT_SKILLS_RANGE}
+            }, null, 4) + '\n');
+            write(path.join(pulledWs, 'node_modules/neo-agent-skills/package.json'), JSON.stringify({name: 'neo-agent-skills', version: '2.10.0'}) + '\n');
+            write(path.join(pulledWs, 'AGENTS.md'), '# AGENTS\n');
+
+            const res = spawnSync(process.execPath, [generator, '--agent-only', '--sync', '-w', pulledWs], {cwd: root, encoding: 'utf-8', env: syncEnv});
+            assert.equal(res.status, 0, res.stderr);
+            assert.deepEqual(readCalls(), ['npm'], 'runs npm install even when package.json range was already bumped');
+            assert.equal(
+                JSON.parse(fs.readFileSync(path.join(pulledWs, 'node_modules/neo-agent-skills/package.json'), 'utf-8')).version,
+                targetVersion,
+                'brings stale node_modules/neo-agent-skills up to the declared range'
+            );
+        }
+
+        // Real-world sync cases: deleted gitignored .agents/skills and .claude/skills with unchanged package.json
+        {
+            resetCalls();
+            fs.rmSync(path.join(syncWs, '.agents'), {recursive: true, force: true});
+            fs.rmSync(path.join(syncWs, '.claude'), {recursive: true, force: true});
+            assert.equal(fs.existsSync(path.join(syncWs, '.agents/skills')), false);
+            assert.equal(fs.existsSync(path.join(syncWs, '.claude/skills')), false);
+
+            const res = spawnSync(process.execPath, [generator, '--agent-only', '--sync', '-w', syncWs], {cwd: root, encoding: 'utf-8', env: syncEnv});
+            assert.equal(res.status, 0, res.stderr);
+            assert.deepEqual(readCalls(), ['npm'], 'runs npm install even with 0 manifest changes');
+            assert.ok(fs.existsSync(path.join(syncWs, '.agents/skills/neo-app-authoring')), 'restores .agents/skills');
+            assert.ok(fs.existsSync(path.join(syncWs, '.claude/skills/neo-app-authoring')), 'restores .claude/skills');
+        }
+
+        // Real-world sync cases: JSONC .vscode/mcp.json with comment is skipped honestly, never counted as preserved
+        {
+            resetCalls();
+            const jsoncWs   = path.join(root, 'sync-jsonc-ws'),
+                  jsoncBody = '{\n    // team database server\n    "servers": {\n        "db": {"type": "stdio", "command": "npx", "args": ["-y", "db-mcp"]}\n    }\n}\n';
+
+            write(path.join(jsoncWs, 'package.json'), JSON.stringify({
+                name           : 'jsonc-ws',
+                scripts        : {prepare: 'neo-agent-skills-materialize --audience app'},
+                devDependencies: {'neo-agent-skills': AGENT_SKILLS_RANGE}
+            }, null, 4) + '\n');
+            write(path.join(jsoncWs, 'AGENTS.md'), '# AGENTS\n');
+            write(path.join(jsoncWs, 'CLAUDE.md'), '@AGENTS.md\n');
+            write(path.join(jsoncWs, 'GEMINI.md'), '@AGENTS.md\n');
+            write(path.join(jsoncWs, '.mcp.json'), JSON.stringify({mcpServers: {'neural-link': {command: 'npx', args: ['-y', NEURAL_LINK_PACKAGE]}}}, null, 4) + '\n');
+            write(path.join(jsoncWs, '.codex/config.toml'), `[mcp_servers.neural-link]\ncommand = "npx"\nargs    = ["-y", "${NEURAL_LINK_PACKAGE}"]\n`);
+            write(path.join(jsoncWs, '.cursor/mcp.json'), JSON.stringify({mcpServers: {'neural-link': {command: 'npx', args: ['-y', NEURAL_LINK_PACKAGE]}}}, null, 4) + '\n');
+            write(path.join(jsoncWs, '.vscode/mcp.json'), jsoncBody);
+
+            const res = spawnSync(process.execPath, [generator, '--agent-only', '--sync', '-w', jsoncWs], {cwd: root, encoding: 'utf-8', env: syncEnv});
+            assert.equal(res.status, 0, res.stderr);
+            assert.equal(fs.readFileSync(path.join(jsoncWs, '.vscode/mcp.json'), 'utf-8'), jsoncBody, 'JSONC .vscode/mcp.json stays untouched');
+            assert.equal(fs.readFileSync(path.join(jsoncWs, '.vscode/mcp.json'), 'utf-8').includes('neural-link'), false, 'neural-link is not injected into JSONC');
+            assert.match(res.stderr, /\.vscode\/mcp\.json/, 'stderr explicitly names .vscode/mcp.json');
+            assert.match(res.stderr, /neural-link.*not added/i, 'stderr explicitly reports neural-link was not added');
+            assert.match(res.stdout, /skipped.*\.vscode\/mcp\.json/i, 'stdout reports .vscode/mcp.json as skipped');
+            assert.doesNotMatch(res.stdout, /already up to date/i, 'stdout does not claim already up to date when a config was skipped');
+            assert.doesNotMatch(res.stdout, /preserved:.*\.vscode\/mcp\.json/i, 'stdout never lists unparseable .vscode/mcp.json under preserved');
+        }
+
+        // Real-world sync cases: inline TOML in .codex/config.toml, open `>=` range, and 2-space package.json
+        {
+            resetCalls();
+            const tomlWs    = path.join(root, 'sync-toml-open-ws'),
+                  inlineCfg = '[mcp_servers]\nneural-link = { command = "npx", args = ["-y", "neo-neural-link"] }\n';
+
+            write(path.join(tomlWs, 'package.json'), JSON.stringify({
+                name           : 'toml-open-ws',
+                scripts        : {prepare: 'neo-agent-skills-materialize --audience app'},
+                devDependencies: {'neo-agent-skills': '>=2.33.1'}
+            }, null, 2) + '\n');
+            write(path.join(tomlWs, 'AGENTS.md'), '# AGENTS\n');
+            write(path.join(tomlWs, '.codex/config.toml'), inlineCfg);
+
+            const res = spawnSync(process.execPath, [generator, '--agent-only', '--sync', '-w', tomlWs], {cwd: root, encoding: 'utf-8', env: syncEnv});
+            assert.equal(res.status, 0, res.stderr);
+            assert.equal(fs.readFileSync(path.join(tomlWs, '.codex/config.toml'), 'utf-8'), inlineCfg, 'inline TOML neural-link is kept untouched with no duplicate');
+            assert.equal(JSON.parse(fs.readFileSync(path.join(tomlWs, 'package.json'), 'utf-8')).devDependencies['neo-agent-skills'], '>=2.33.1', 'open >= range is preserved');
+
+            // 2-space package.json with stale range updates only the version line and preserves 2-space indent
+            const indentWs   = path.join(root, 'sync-indent-cli-ws'),
+                  twoSpace   = JSON.stringify({
+                      name           : 'indent-cli-ws',
+                      version        : '1.0.0',
+                      private        : true,
+                      scripts        : {prepare: 'neo-agent-skills-materialize --audience app', start: 'a'},
+                      devDependencies: {'neo-agent-skills': '^2.10.0'}
+                  }, null, 2) + '\n';
+
+            write(path.join(indentWs, 'package.json'), twoSpace);
+            write(path.join(indentWs, 'AGENTS.md'), '# AGENTS\n');
+
+            const indentRes = spawnSync(process.execPath, [generator, '--agent-only', '--sync', '-w', indentWs], {cwd: root, encoding: 'utf-8', env: syncEnv});
+            assert.equal(indentRes.status, 0, indentRes.stderr);
+            const afterPkg   = fs.readFileSync(path.join(indentWs, 'package.json'), 'utf-8'),
+                  beforeLns  = twoSpace.split('\n'),
+                  afterLns   = afterPkg.split('\n'),
+                  diffLns    = afterLns.filter((line, i) => line !== beforeLns[i]);
+            assert.equal(diffLns.length, 1, 'updating 2-space package.json changes only 1 line');
+            assert.equal(diffLns[0], `    "neo-agent-skills": "${AGENT_SKILLS_RANGE}"`);
+        }
     }
 } finally {
     fs.rmSync(root, {recursive: true, force: true})
