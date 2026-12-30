@@ -37,6 +37,9 @@ jobs:
       - name: First-run contract
         run: node scripts/test-neo-app.mjs
 
+      - name: Timing and --skip-install contract
+        run: node scripts/test-timing-and-skip-install.mjs
+
       - name: Copied-examples contract
         run: node scripts/test-copy-examples.mjs
 

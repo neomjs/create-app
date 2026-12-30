@@ -20,7 +20,7 @@ starting. Ask on the issue if anything is missing. A good first issue can still 
 `neomjs` repositories. Within **24 hours** of your accepted claim comment, link a substantive pull request and
 mark it ready for review, even if you started with a draft. Our review time doesn’t count against you.
 
-## Rules from 1 January 2027, 00:00 UTC
+## Rules from 29 December 2026, 00:00 UTC
 
 [These rules](https://github.com/neomjs/neo/issues/25428) keep the local limit above and preserve the original
 terms of earlier claims and pull requests.

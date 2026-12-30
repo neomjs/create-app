@@ -75,6 +75,15 @@ Choose the themes:
 Add the API docs of the engine and your own classes (their data comes from `npm run generate-docs-json`):
 > npx neo-app --docs
 
+Write the workspace files without running `npm install`, generating `AGENTS.md` or building the themes (for offline,
+air-gapped or CI smoke runs). The generator prints the follow-up commands to finish the setup yourself:
+> npx neo-app --skip-install
+
+Print how long each phase (`scaffold`, `npm install`, `agent layer`, `theme build`) and the whole run took:
+> npx neo-app --timing
+
+`--verbose` prints the same per-phase timings.
+
 Add a Playwright smoke test scaffold (`playwright.config.mjs`, `test/playwright/smoke.spec.mjs` and an `npm test` script):
 > npx neo-app --with-tests
 
@@ -95,16 +104,23 @@ If an answer is missing, the generator lists the required options before creatin
 The portfolio starter supplies its own defaults.
 
 ### Coding agents
-Every new workspace is ready for a coding agent such as Claude Code or Codex:
-- `AGENTS.md` (and a `CLAUDE.md` that imports it) explains how the engine works and where its source, guides and examples live in the workspace;
+Every new workspace is ready for a coding agent:
+- `AGENTS.md` explains how the engine works and where its source, guides and examples live in the workspace. `CLAUDE.md` and `GEMINI.md` import it for harnesses that read those file names.
 - the `neo-app-authoring` and `neural-link` skills are linked into `.agents/skills/` and `.claude/skills/` by the workspace's own `npm install`;
 - each app's `neo-config.json` sets `useAiClient: "development"`, so the app connects to the Neural Link while you build it;
-- `.mcp.json` (Claude Code) and `.codex/config.toml` (Codex) start the Neural Link MCP server from npm (`npx -y neo-neural-link`). Your client asks once before it trusts a project's servers.
+- project MCP configs start the Neural Link MCP server from npm (`npx -y neo-neural-link`). Your client asks once before it trusts a project's servers.
+
+Supported harness configs:
+- Claude Code: `CLAUDE.md`, `.mcp.json`
+- Codex: `.codex/config.toml`
+- Gemini CLI / Antigravity: `GEMINI.md`
+- VS Code Copilot: `.vscode/mcp.json`
+- Cursor: `.cursor/mcp.json`
 
 Leave all of that out:
 > npx neo-app --no-agent
 
-Add it to a workspace you already have (it changes nothing else, and keeps an existing `AGENTS.md` or `CLAUDE.md`):
+Add it to a workspace you already have (it changes nothing else, and keeps an existing `AGENTS.md`, `CLAUDE.md`, or `GEMINI.md`):
 > npx neo-app --agent-only -w workspace
 
 Opt into standalone cross-harness persistent memory (`neo-memory-core`):
