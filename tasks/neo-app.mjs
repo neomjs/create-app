@@ -101,6 +101,8 @@ program
     .option('--with-tests',                                 'add a Playwright smoke test scaffold (playwright.config.mjs, test/playwright/smoke.spec.mjs, npm test)')
     .option('--no-agent',                                   'skip the coding-agent layer (AGENTS.md, CLAUDE.md, the app skills, the Neural Link in development)')
     .option('--agent-only',                                 'add the coding-agent layer to the existing workspace named by -w, then exit')
+    .option('--sync',                                       'refresh neo-agent-skills, skill links, and missing MCP configs in an existing workspace (requires --agent-only)')
+    .option('--force-agents-md',                            'overwrite existing AGENTS.md during --agent-only --sync (with warning)')
     .option('--skip-install',                               'write the workspace files without running npm install, AGENTS.md generation or the theme build')
     .option('--timing',                                     'print per-phase elapsed durations at completion')
     .option('--verbose',                                    'print per-phase elapsed durations at completion')
@@ -125,6 +127,12 @@ const
 if (!programOpts.info && !programOpts.doctor) {
     if (programOpts.skipInstall && programOpts.docs) {
         program.error('--skip-install cannot be combined with --docs; --docs needs the installed engine.');
+    }
+    if (programOpts.sync && !programOpts.agentOnly) {
+        program.error('--sync requires --agent-only.');
+    }
+    if (programOpts.forceAgentsMd && (!programOpts.agentOnly || !programOpts.sync)) {
+        program.error('--force-agents-md requires --agent-only --sync.');
     }
     if (programOpts.agentOnly && programOpts.skipInstall) {
         program.error('--agent-only installs the coding-agent layer; --skip-install cannot be combined with it.');
@@ -182,19 +190,37 @@ if (programOpts.doctor) {
         process.exit(1);
     }
 
-    const changed = createAgentLayer.addToWorkspace(workspace, fs, os, path, {appName: programOpts.appName, useMemory});
+    const
+        {forceAgentsMd: force, sync}       = programOpts,
+        options                            = {appName: programOpts.appName, useMemory},
+        {changed, preserved, skipped = []} = sync
+            ? createAgentLayer.syncWorkspace(workspace, fs, os, path, options)
+            : {changed: createAgentLayer.addToWorkspace(workspace, fs, os, path, options), preserved: []};
 
+    // Always install so an already-bumped range upgrades node_modules and prepare re-materializes skill links.
     assertStepOk(
         spawnSync(npmCmd, ['i'], {encoding: 'utf-8', env: process.env, cwd: workspace, shell: true, stdio: 'inherit'}),
         'npm install',
         workspace
     );
 
-    if (createAgentLayer.generateAgentsMd(workspace, fs, path, spawnSync, npxCmd, {useMemory})) {
-        changed.push('AGENTS.md');
-    }
+    (createAgentLayer.generateAgentsMd(workspace, fs, path, spawnSync, npxCmd, {force: Boolean(force), useMemory}) ? changed : preserved).push('AGENTS.md');
 
-    console.log(changed.length ? `Added the coding-agent layer: ${changed.join(', ')}` : 'The workspace already has the coding-agent layer.');
+    if (sync) {
+        const
+            keptNote    = preserved.length ? ` (preserved: ${preserved.join(', ')})` : '',
+            skippedNote = skipped.length ? ` (skipped — could not parse: ${skipped.join(', ')})` : '';
+
+        if (changed.length) {
+            console.log(`Synced the coding-agent layer: ${changed.join(', ')}${keptNote}${skippedNote}`);
+        } else if (skipped.length) {
+            console.log(`Agent layer sync made 0 changes; skipped unparseable config(s): ${skipped.join(', ')}.${preserved.length ? ` Preserved: ${preserved.join(', ')}` : ''}`);
+        } else {
+            console.log(`Agent layer is already up to date (0 changes).${preserved.length ? ` Preserved: ${preserved.join(', ')}` : ''}`);
+        }
+    } else {
+        console.log(changed.length ? `Added the coding-agent layer: ${changed.join(', ')}` : 'The workspace already has the coding-agent layer.');
+    }
 } else {
     console.log(chalk.bold('Welcome to the Neo.mjs App Generator!'));
     console.log(`current version of ${packageJson.name}: ${packageJson.version}`);
