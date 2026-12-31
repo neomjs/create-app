@@ -141,6 +141,9 @@ The doctor verifies the Node.js/npm versions, the installed `neo.mjs` and depend
 For coding agents, print the report as JSON (`{ ok, workspace, checks: [{ id, status, message, fix? }] }`):
 > npx neo-app --doctor -w workspace --json
 
+Restore a missing or damaged `buildScripts/myApps.json` from the app folders that already exist in the workspace (no app is scaffolded, existing entries and custom keys are kept, and a damaged file is moved to `myApps.json.bak` first):
+> npx neo-app --sync-my-apps -w workspace
+
 ## Starting a local web-server
 By default, npx neo-app starts the engine's file server right after the build, and a new browser tab opens on your app.
 

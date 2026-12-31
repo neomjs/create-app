@@ -98,6 +98,7 @@ program
     .option('--docs',                                       'add the API docs of the engine and your own classes; their data comes from `npm run generate-docs-json`')
     .option('--doctor',                                     'check the health of the workspace named by -w (default .) and exit')
     .option('--json',                                       'with --doctor, print the report as JSON')
+    .option('--sync-my-apps',                               'rebuild buildScripts/myApps.json from the apps/ folders in the workspace named by -w, then exit')
     .option('--with-tests',                                 'add a Playwright smoke test scaffold (playwright.config.mjs, test/playwright/smoke.spec.mjs, npm test)')
     .option('--no-agent',                                   'skip the coding-agent layer (AGENTS.md, CLAUDE.md, the app skills, the Neural Link in development)')
     .option('--agent-only',                                 'add the coding-agent layer to the existing workspace named by -w, then exit')
@@ -124,7 +125,7 @@ const
     programOpts = program.opts(),
     useMemory   = resolveUseMemory(programOpts.memory);
 
-if (!programOpts.info && !programOpts.doctor) {
+if (!programOpts.info && !programOpts.doctor && !programOpts.syncMyApps) {
     if (programOpts.skipInstall && programOpts.docs) {
         program.error('--skip-install cannot be combined with --docs; --docs needs the installed engine.');
     }
@@ -139,7 +140,11 @@ if (!programOpts.info && !programOpts.doctor) {
     }
 }
 
-if (programOpts.template === 'portfolio' && !programOpts.info && !programOpts.doctor) {
+if (programOpts.syncMyApps && (programOpts.agentOnly || programOpts.doctor || programOpts.info)) {
+    program.error('--sync-my-apps cannot be combined with --agent-only, --doctor or --info.');
+}
+
+if (programOpts.template === 'portfolio' && !programOpts.info && !programOpts.doctor && !programOpts.syncMyApps) {
     if (programOpts.agentOnly) program.error('--template creates a new workspace; --agent-only updates an existing one.');
     programOpts.workspace        ??= 'portfolio';
     programOpts.appName          ??= 'Portfolio';
@@ -178,6 +183,26 @@ if (programOpts.doctor) {
             showNotFound: true
         })
         .then(console.log);
+} else if (programOpts.syncMyApps) {
+    // Rebuilds the app list from the folders that are already there: no app is scaffolded, no other file is written.
+    const workspace = path.resolve(cwd, programOpts.workspace ?? '.');
+
+    if (!fs.existsSync(path.join(workspace, 'package.json'))) {
+        console.error(chalk.red(`neo-app --sync-my-apps: ${workspace} has no package.json; name an existing workspace with -w.`));
+        process.exit(1);
+    }
+
+    const {added, apps, backup, changed} = createMyAppsJson.sync(workspace, fs, os, path);
+
+    if (!changed) {
+        console.log('buildScripts/myApps.json is already up to date.');
+    } else {
+        const
+            backupNote = backup ? ` (backed up the damaged file to ${backup})` : '',
+            addedNote  = added.length ? ` (added: ${added.join(', ')})` : '';
+
+        console.log(`Updated buildScripts/myApps.json${addedNote}${backupNote}. Apps: ${apps.join(', ')}`);
+    }
 } else if (programOpts.agentOnly) {
     // An existing workspace gets the layer and nothing else: no app, no build, no server.
     const

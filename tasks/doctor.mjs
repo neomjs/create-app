@@ -210,11 +210,11 @@ export function runDoctor(workspace, options = {}) {
         add('runtime.my-apps', 'fail',
             myAppsRead.missing ? 'buildScripts/myApps.json is missing' : `buildScripts/myApps.json is invalid JSON: ${myAppsRead.error.message}`,
             myAppsRead.missing
-                ? `npx neo-app -w "${resolved}" -n MyApp -t all -u no -s false`
-                : `Fix its JSON syntax, or move it aside (mv buildScripts/myApps.json buildScripts/myApps.json.bak) and run npx neo-app -w "${resolved}" -n MyApp -t all -u no -s false to regenerate, then re-add your app names from the backup`)
+                ? `npx neo-app --sync-my-apps -w "${resolved}"`
+                : `npx neo-app --sync-my-apps -w "${resolved}" backs the damaged file up to buildScripts/myApps.json.bak and rebuilds the list from apps/, then merge any custom entries from the backup`)
     } else if (!Array.isArray(myAppsRead.value?.apps)) {
         add('runtime.my-apps', 'fail', 'buildScripts/myApps.json has no apps array',
-            `Restore its "apps" array, or move it aside (mv buildScripts/myApps.json buildScripts/myApps.json.bak) and run npx neo-app -w "${resolved}" -n MyApp -t all -u no -s false to regenerate, then re-add your app names from the backup`)
+            `npx neo-app --sync-my-apps -w "${resolved}" backs the file up to buildScripts/myApps.json.bak and rebuilds the list from apps/, then merge any custom entries from the backup`)
     } else {
         const
             apps        = myAppsRead.value.apps,

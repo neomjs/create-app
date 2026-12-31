@@ -45,6 +45,7 @@ const
         write(path.join(workspace, 'resources/theme-map.json'), JSON.stringify({themes: {'neo-theme-dark': ['theme-classic']}}));
         write(path.join(workspace, 'buildScripts/myApps.json'), JSON.stringify({apps: ['Docs', 'MyApp']}));
         fs.mkdirSync(path.join(workspace, 'apps/myapp'), {recursive: true});
+        write(path.join(workspace, 'apps/myapp/app.mjs'), "export const onStart = () => Neo.app({name: 'MyApp'});\n");
         write(path.join(workspace, 'AGENTS.md'), '# AGENTS\n');
         write(path.join(workspace, '.agents/skills/neo-app-authoring/SKILL.md'), '# skill\n');
         write(path.join(workspace, '.mcp.json'), JSON.stringify({mcpServers: {'neural-link': {command: 'npx', args: ['-y', 'neo-neural-link']}}}));
@@ -71,6 +72,10 @@ const
         return files
     },
     cli = (workspace, ...args) => spawnSync(process.execPath, [generator, '--doctor', '-w', workspace, ...args], {
+        encoding: 'utf-8',
+        env      : {...process.env, PATH: path.join(root, 'bin') + path.delimiter + process.env.PATH}
+    }),
+    syncCli = (workspace, ...args) => spawnSync(process.execPath, [generator, '--sync-my-apps', '-w', workspace, ...args], {
         encoding: 'utf-8',
         env      : {...process.env, PATH: path.join(root, 'bin') + path.delimiter + process.env.PATH}
     }),
@@ -265,7 +270,8 @@ try {
 
     // ── Repair hints preserve existing files and custom entries ──────────────────────────────────
     {
-        // A missing myApps.json starts from the missing state: no command that removes an absent file
+        // A missing myApps.json starts from the missing state: no command that removes an absent file, and the
+        // suggested command restores the app list for an existing app without hitting the existing-app guard
         const missingApps = healthy('missing-my-apps');
 
         fs.rmSync(path.join(missingApps, 'buildScripts/myApps.json'));
@@ -274,7 +280,75 @@ try {
         const missingFix    = check(missingReport, 'runtime.my-apps').fix;
 
         assert.doesNotMatch(missingFix, /\brm\b/, 'a missing file is not removed');
-        assert.match(missingFix, /npx neo-app -w/, 'and is regenerated');
+        assert.match(missingFix, /npx neo-app --sync-my-apps -w/, 'and points at the non-scaffolding recovery command');
+        assert.doesNotMatch(missingFix, / -n /, 'and does not ask to scaffold an app that already exists');
+
+        const existingAppFiles = snapshot(missingApps);
+        const missingCli       = syncCli(missingApps);
+
+        assert.equal(missingCli.status, 0, missingCli.stderr);
+        assert.equal(missingCli.stderr, '', 'follows the suggested flags without the existing-app guard');
+        assert.deepEqual(JSON.parse(fs.readFileSync(path.join(missingApps, 'buildScripts/myApps.json'), 'utf-8')).apps,
+            ['Docs', 'MyApp'], 'restores the existing app into the list');
+        assert.deepEqual(snapshot(missingApps), {...existingAppFiles, 'buildScripts/myApps.json': fs.readFileSync(path.join(missingApps, 'buildScripts/myApps.json'), 'utf-8')},
+            'and changes nothing else');
+        assert.equal(cli(missingApps).status, 0, 'the workspace passes the doctor after recovery');
+        assert.ok(fs.existsSync(path.join(missingApps, 'apps/myapp/app.mjs')), 'the existing app is untouched');
+
+        // --sync-my-apps extends a customized list by the folders already in apps/ and keeps its custom keys and entries
+        const customList = healthy('custom-my-apps');
+
+        write(path.join(customList, 'buildScripts/myApps.json'), JSON.stringify({
+            mainInput    : './custom/Main.mjs',
+            customSetting: {keep: true},
+            apps         : ['Docs', 'MyApp']
+        }, null, 4));
+        fs.mkdirSync(path.join(customList, 'apps/legacyapp'), {recursive: true});
+        write(path.join(customList, 'apps/legacyapp/app.mjs'), "export const onStart = () => Neo.app({name: 'LegacyApp'});\n");
+
+        const extendCli = syncCli(customList);
+
+        assert.equal(extendCli.status, 0, extendCli.stderr);
+
+        const extended = JSON.parse(fs.readFileSync(path.join(customList, 'buildScripts/myApps.json'), 'utf-8'));
+
+        assert.deepEqual(extended.apps, ['Docs', 'LegacyApp', 'MyApp'], 'adds the existing app folder to the list');
+        assert.equal(extended.mainInput, './custom/Main.mjs', 'keeps the custom mainInput');
+        assert.deepEqual(extended.customSetting, {keep: true}, 'keeps custom keys');
+        assert.ok(!fs.existsSync(path.join(customList, 'buildScripts/myApps.json.bak')), 'a valid file is updated in place, with no backup');
+        assert.ok(fs.existsSync(path.join(customList, 'apps/myapp/app.mjs')) && fs.existsSync(path.join(customList, 'apps/legacyapp/app.mjs')),
+            'no app folder is scaffolded or changed');
+
+        // A damaged list is moved aside to a backup before the list is rebuilt from apps/
+        const damagedList = healthy('damaged-custom-my-apps');
+
+        write(path.join(damagedList, 'buildScripts/myApps.json'), '{not json');
+
+        const damagedCustomReport = runDoctor(damagedList, {nodeVersion: '24.1.0', npmVersion: '11.0.0'});
+        const damagedCustomFix    = check(damagedCustomReport, 'runtime.my-apps').fix;
+
+        assert.match(damagedCustomFix, /--sync-my-apps/, 'damaged file names the recovery command');
+        assert.match(damagedCustomFix, /myApps\.json\.bak|backup/i, 'and keeps a recoverable copy');
+
+        const damagedCli = syncCli(damagedList);
+
+        assert.equal(damagedCli.status, 0, damagedCli.stderr);
+        assert.ok(fs.existsSync(path.join(damagedList, 'buildScripts/myApps.json.bak')), 'the damaged list is moved aside, not deleted');
+        assert.equal(fs.readFileSync(path.join(damagedList, 'buildScripts/myApps.json.bak'), 'utf-8'), '{not json');
+        assert.deepEqual(JSON.parse(fs.readFileSync(path.join(damagedList, 'buildScripts/myApps.json'), 'utf-8')).apps,
+            ['Docs', 'MyApp'], 'rebuilds the list from apps/ and keeps the existing apps');
+        assert.equal(cli(damagedList).status, 0, 'the workspace passes the doctor after recovery');
+
+        // --sync-my-apps refuses a folder that is not a workspace, and never scaffolds an app
+        const notWorkspace = path.join(root, 'not-a-workspace');
+
+        fs.mkdirSync(notWorkspace, {recursive: true});
+
+        const refused = syncCli(notWorkspace);
+
+        assert.equal(refused.status, 1, 'a folder without package.json is refused');
+        assert.match(refused.stderr, /no package\.json/);
+        assert.deepEqual(fs.readdirSync(notWorkspace), [], 'and nothing is written');
 
         // A damaged myApps.json guides to a recoverable repair
         const damagedApps = healthy('damaged-my-apps');
