@@ -9,12 +9,12 @@ We welcome your contribution. We design meaningful issues, research the problem,
 ## Your first ticket in four steps
 
 1. Pick a free [good first issue](https://github.com/neomjs/create-app/issues?q=is%3Aissue+is%3Aopen+no%3Aassignee+-is%3Ablocked+label%3A%22good+first+issue%22).
-2. Let your agent read the ticket: how big is it, and does somebody have it already?
-3. Comment `/claim` once, and the bot puts your name on it.
-4. If it names somebody else, take another one.
+2. Read the ticket and check its assignee, recent comments, linked pull requests and open prerequisites.
+3. Comment `/claim` on the issue and wait for the bot to accept. If someone else holds it, choose another ticket.
+4. Once accepted, start work and link your pull request to that issue.
 
-**You can work with or without an agent.** Check the assignee, recent comments and linked pull requests before
-starting. Ask on the issue if anything is missing. A good first issue can still take substantial work.
+**You can work with or without an agent.** Ask on the issue if anything is missing.
+A good first issue can still take substantial work.
 
 **In this repository**, you can hold one open curated claim, or two after five merged pull requests across the public
 `neomjs` repositories. Within **24 hours** of your accepted claim comment, link a substantive pull request and
@@ -31,11 +31,18 @@ We can prepare only so many tickets a week, and these limits keep some of them f
   An accepted claim and its pull request count once, while bug reports, ideas and more work on your open pull request never count.
 - We reserve `good first issue` for people with fewer than five merges across those repositories when we accept
   the claim, so after five choose `help wanted` (becoming `help appreciated`) without the newcomer label.
-- An eligible pull request can claim a free ticket, and a maintainer can count a fix for a bug you found yourself as a claim.
+- If you reported a bug yourself, you may link a fix without a prior claim. A maintainer checks it.
+  If accepted, that fix counts once.
 - A maintainer starts tests on your first pull request and on protected files, with up to three eligible pushes per
   pull request in any 24 hours qualifying for automatic tests after your first merge.
-- If you’re over the limit, tests and review wait without reserving the ticket until you comment `/claim` on your
-  pull request when eligible, even if it closed after seven days of waiting for you.
+- Opening a pull request **submits** it. If you lack an accepted claim on an offered ticket, someone else holds
+  it or you’re over a limit, the bot **holds** your pull request. It reserves nothing. Tests, review and merge
+  wait for acceptance. An earlier submission gives you no priority.
+- **Time alone never admits a held pull request.** Once eligible, comment `/claim` on the still-free issue if you
+  don’t already hold it. After acceptance, comment `/claim` on the **same pull request** to have the bot check again.
+  Keep your work there, even if it closed. The same steps can reopen it.
+- If the next step is yours and you leave the held pull request unanswered for seven days, the bot can close it.
+  Time spent waiting for maintainers doesn’t count.
 - The bot explains refusals once per ticket and at most twice in any 24 hours before switching to reactions, and
   two maintainers can pause an account with a public reason.
 - Two maintainers can publicly exempt a **regular** from just the two limits of three for up to a year when one
@@ -47,20 +54,20 @@ We can prepare only so many tickets a week, and these limits keep some of them f
 Read the [setup guide](README.md) to try the generator. For another ready ticket, see
 [help wanted](https://github.com/neomjs/create-app/issues?q=is%3Aissue+is%3Aopen+-is%3Ablocked+label%3A%22help+wanted%22).
 If you find a bug or have an idea, [open an issue](https://github.com/neomjs/create-app/issues) and tell us
-what happened. A failing test helps us reproduce a bug. If you want to work on an issue without a curated
-label, ask a maintainer to confirm the scope and assign it to you first.
+what happened. A failing test helps us reproduce a bug. For work without a curated label, ask a maintainer
+to confirm the scope and assign it to you first, except for the bug you reported yourself.
 
 ### How claims work today
 
-On a curated issue (`good first issue` or `help wanted`), the first valid eligible claim comment after the latest
-reopening has priority. If you edit a comment to claim a ticket, the edit timestamp governs. A delay in recording
-the assignment does not reset or extend the clock.
+On a `good first issue`, `help wanted` or `help appreciated` ticket, wait for an accepted issue claim before
+opening a pull request. The first valid eligible claim comment after the latest reopening has priority.
+If you edit a comment into a claim, the edit timestamp governs. A delayed assignment never extends the clock.
 
-You can hold one open curated claim in this repository, or two once you have five merged pull requests across
-the public `neomjs` repositories. A denied claim starts no reservation (and freeing a slot never retroactively
-activates it); comment `/claim` again once the issue or a slot becomes free.
+A denied claim starts no reservation. If a prerequisite is open, the bot tells you what you’re waiting for.
+That reply doesn’t count toward the refusal limit. Comment `/claim` on the issue again when it’s available and
+you have room. If your claim expires, you can retry even while your name is still on the ticket.
 
-**24-hour window and protected delivery:** A claim reserves the issue for **24 hours** from your claim comment's
+**24-hour window and protected delivery:** A claim reserves the issue for **24 hours** from your accepted claim comment's
 effective timestamp to open a **substantive, ready-for-review, same-scope pull request** linked to the issue (a
 draft must contain substantive work and be marked ready for review and linked before the 24-hour deadline). Once
 opened on time, your priority stays **protected through CI, reviewer, and merge waits** — time waiting on
