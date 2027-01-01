@@ -58,6 +58,17 @@ Run `npx neo-app@latest --template grid-workbench` in the parent directory where
 The starter defaults `themes: neo-theme-neo-light,neo-theme-neo-dark` (following your desktop light/dark theme) and `useSharedWorkers: no`, generating a buffered 50,000-row `Neo.grid.Container` backed by a Turbo-mode `Neo.data.Store` (`autoInitRecords: false`), live search and category/status filters (`reapplyOnRecordChange: true`), inline text and numeric cell editing (`Neo.grid.plugin.CellEditing`), non-hydrating summary totals, `Neo.data.StoreHistory` Undo/Redo controls, and a light/dark theme switcher.
 Use `-w <folder>` and `-n <AppName>` to choose another folder or app name, or `-s false` to skip starting the server.
 
+### Start an agent-app workspace
+
+Run `npx neo-app@latest --template agent-app` in the parent directory where you want your new `agent-app/` workspace.
+The starter generates a Neural Link live workspace: a multi-view app with a `Neo.state.Provider` dashboard of live
+metrics, a filterable `Neo.data.Store` items list with an inspector, semantic component `reference`s on every landmark,
+and named controller methods (no inline handler closures). `AGENT_PROMPTS.md` holds five copy-pasteable prompts any
+coding agent can run through the Neural Link MCP server (`get_component_tree`, `inspect_state_provider`,
+`modify_state_provider`, `inspect_store`, `get_method_source`, `patch_code`, `create_component`).
+
+`agent-app` needs the coding-agent layer, so `--template agent-app --no-agent` fails fast before writing anything.
+
 ### Start the standard app
 
 > npx neo-app

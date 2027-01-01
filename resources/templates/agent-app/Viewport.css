@@ -1,0 +1,156 @@
+.agent-app-viewport {
+    background-color: var(--neo-global-background-color, #f4f5f7);
+    color           : var(--neo-global-color, #1b1f24);
+    font-family     : var(--neo-global-font-family, system-ui, sans-serif);
+}
+
+.agent-app-viewport * {
+    box-sizing: border-box;
+}
+
+.agent-app-viewport :is(h1, h2, p) {
+    margin: 0;
+}
+
+.agent-app-sidebar {
+    background-color   : var(--neo-color-background-surface-raised, #1f242c);
+    border-inline-end  : 1px solid var(--neo-color-border-subtle, #d8dde3);
+    color              : var(--neo-color-text-default, #e8ecf1);
+    gap                : 8px;
+    padding            : 24px 18px;
+    width              : 240px;
+}
+
+.agent-app-brand {
+    font-size     : 20px;
+    font-weight   : 700;
+    letter-spacing: .01em;
+}
+
+.agent-app-tagline,
+.agent-app-sidebar-note {
+    color    : var(--neo-color-text-muted, #9aa4b0);
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.agent-app-nav-button {
+    justify-content: flex-start;
+    width: 100%;
+}
+
+.agent-app-main {
+    gap   : 12px;
+    padding: 20px 24px;
+}
+
+.agent-app-toolbar {
+    align-items : center;
+    background-color: transparent;
+    gap         : 8px;
+    padding     : 0;
+}
+
+.agent-app-toolbar .neo-textfield {
+    min-width: 240px;
+}
+
+.agent-app-views {
+    gap: 16px;
+}
+
+.agent-app-section-title {
+    font-size  : 22px;
+    font-weight: 600;
+}
+
+.agent-app-section-note {
+    color      : var(--neo-color-text-muted, #59636e);
+    font-size  : 13px;
+    margin-top : 4px;
+}
+
+.agent-app-cards {
+    gap: 16px;
+}
+
+.agent-app-card {
+    background-color: var(--neo-color-background-surface, #ffffff);
+    border          : 1px solid var(--neo-color-border-subtle, #d8dde3);
+    border-radius   : var(--neo-radius-medium, 8px);
+    gap             : 4px;
+    padding         : 16px;
+}
+
+.agent-app-card-label {
+    color      : var(--neo-color-text-muted, #59636e);
+    font-size  : 12px;
+    text-transform: uppercase;
+}
+
+.agent-app-card-value {
+    font-size  : 30px;
+    font-weight: 700;
+}
+
+.agent-app-dashboard-summary {
+    color    : var(--neo-color-text-muted, #59636e);
+    font-size: 13px;
+}
+
+.agent-app-dashboard-action {
+    align-self: flex-start;
+    margin-top: 8px;
+}
+
+.agent-app-list {
+    background-color: var(--neo-color-background-surface, #ffffff);
+    border          : 1px solid var(--neo-color-border-subtle, #d8dde3);
+    border-radius   : var(--neo-radius-medium, 8px);
+    min-height      : 320px;
+}
+
+.agent-app-list .neo-list-item {
+    padding: 10px 14px;
+}
+
+.agent-app-empty {
+    background-color: var(--neo-color-background-surface, #ffffff);
+    border          : 1px solid var(--neo-color-border-subtle, #d8dde3);
+    border-radius   : var(--neo-radius-medium, 8px);
+    padding         : 24px;
+}
+
+.agent-app-detail {
+    background-color: var(--neo-color-background-surface, #ffffff);
+    border          : 1px solid var(--neo-color-border-subtle, #d8dde3);
+    border-radius   : var(--neo-radius-medium, 8px);
+    gap             : 10px;
+    padding         : 18px;
+    width           : 320px;
+}
+
+.agent-app-detail-title {
+    font-size  : 18px;
+    font-weight: 600;
+}
+
+.agent-app-detail-meta {
+    color    : var(--neo-color-text-muted, #59636e);
+    font-size: 12px;
+}
+
+.agent-app-detail-summary {
+    font-size  : 14px;
+    line-height: 1.5;
+}
+
+.agent-app-status {
+    color    : var(--neo-color-text-muted, #59636e);
+    font-size: 12px;
+}
+
+.agent-app-viewport :focus-visible {
+    outline       : 2px solid var(--neo-color-focus-ring, #2f6fed);
+    outline-offset: 2px;
+}
