@@ -43,6 +43,8 @@ jobs:
       - name: Copied-examples contract
         run: node scripts/test-copy-examples.mjs
 
+      - name: Doctor contract
+        run: node scripts/test-doctor.mjs
       - name: --with-tests contract
         run: node scripts/test-with-tests.mjs
 

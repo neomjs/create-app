@@ -137,6 +137,18 @@ To also regenerate an existing `AGENTS.md` (prints a warning before overwriting)
 Opt into standalone cross-harness persistent memory (`neo-memory-core`):
 > npx neo-app --memory
 
+### Workspace health diagnostics
+Check an existing workspace without changing any file:
+> npx neo-app --doctor -w workspace
+
+The doctor verifies the Node.js/npm versions, the installed `neo.mjs` and dependency parity, `resources/theme-map.json`, the `parse5`/`marked` browser bundles, `buildScripts/myApps.json`, and (when the coding-agent layer is enabled) `AGENTS.md`, `.agents/skills/`, and the MCP configs. It exits `0` when every check passes or warns and `1` when any check fails, printing a concrete fix command for each failure.
+
+For coding agents, print the report as JSON (`{ ok, workspace, checks: [{ id, status, message, fix? }] }`):
+> npx neo-app --doctor -w workspace --json
+
+Restore a missing or damaged `buildScripts/myApps.json` from the app folders that already exist in the workspace (no app is scaffolded, existing entries and custom keys are kept, and a damaged file is moved to `myApps.json.bak` first):
+> npx neo-app --sync-my-apps -w workspace
+
 ## Starting a local web-server
 By default, npx neo-app starts the engine's file server right after the build, and a new browser tab opens on your app.
 
