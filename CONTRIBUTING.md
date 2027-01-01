@@ -8,7 +8,7 @@ We welcome your contribution. We design meaningful issues, research the problem,
 
 ## Your first ticket in four steps
 
-1. Pick a free [good first issue](https://github.com/neomjs/create-app/issues?q=is%3Aissue+is%3Aopen+no%3Aassignee+label%3A%22good+first+issue%22).
+1. Pick a free [good first issue](https://github.com/neomjs/create-app/issues?q=is%3Aissue+is%3Aopen+no%3Aassignee+-is%3Ablocked+label%3A%22good+first+issue%22).
 2. Let your agent read the ticket: how big is it, and does somebody have it already?
 3. Comment `/claim` once, and the bot puts your name on it.
 4. If it names somebody else, take another one.
@@ -45,7 +45,7 @@ We can prepare only so many tickets a week, and these limits keep some of them f
 ## Contributing to the generator
 
 Read the [setup guide](README.md) to try the generator. For another ready ticket, see
-[help wanted](https://github.com/neomjs/create-app/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22).
+[help wanted](https://github.com/neomjs/create-app/issues?q=is%3Aissue+is%3Aopen+-is%3Ablocked+label%3A%22help+wanted%22).
 If you find a bug or have an idea, [open an issue](https://github.com/neomjs/create-app/issues) and tell us
 what happened. A failing test helps us reproduce a bug. If you want to work on an issue without a curated
 label, ask a maintainer to confirm the scope and assign it to you first.
