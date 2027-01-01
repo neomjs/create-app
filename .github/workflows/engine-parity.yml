@@ -55,6 +55,9 @@ jobs:
       - name: Grid workbench template contract
         run: node scripts/test-template-grid-workbench.mjs
 
+      - name: Board template contract
+        run: node scripts/test-template-board.mjs
+
       - name: Smoke harness unit contract
         run: node scripts/test-ci-smoke-matrix.mjs
 
