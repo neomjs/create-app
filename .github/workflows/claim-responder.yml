@@ -1,5 +1,6 @@
 # Thin caller for neomjs/neo's reusable claim-responder workflow. Owns only triggers, token permissions, and the
 # pre-runner `if` filter; concurrency (`claim-responder`) and rule execution live in neomjs/neo at the pinned SHA.
+# No Dependabot here: whoever changes the called workflow in neomjs/neo moves this commit as well.
 name: Claim responder
 
 permissions:
@@ -59,4 +60,4 @@ jobs:
           !contains(fromJSON('["COLLABORATOR","MEMBER","OWNER"]'), github.event.pull_request.author_association)
         )
       )
-    uses: neomjs/neo/.github/workflows/claim-responder.yml@e148d02139d389844896389746debe921e3516e4
+    uses: neomjs/neo/.github/workflows/claim-responder.yml@3a1c247551a378c11434bbee7fe3063043d0840f

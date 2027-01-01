@@ -1,4 +1,5 @@
 # The shared evaluator checks the current pull request and its head. No checkout or local approval step.
+# No Dependabot here: whoever changes the called workflow in neomjs/neo moves this commit as well.
 name: Release held runs
 
 on:
@@ -16,4 +17,4 @@ jobs:
     if: >-
       github.event.pull_request.user.type != 'Bot' &&
       !contains(fromJSON('["COLLABORATOR","MEMBER","OWNER"]'), github.event.pull_request.author_association)
-    uses: neomjs/neo/.github/workflows/release-held-runs.yml@e148d02139d389844896389746debe921e3516e4
+    uses: neomjs/neo/.github/workflows/release-held-runs.yml@3a1c247551a378c11434bbee7fe3063043d0840f
