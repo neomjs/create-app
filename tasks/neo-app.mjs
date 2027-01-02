@@ -5,6 +5,7 @@ import {spawnSync}                             from 'child_process';
 import {Command, InvalidArgumentError, Option} from 'commander/esm.mjs';
 import createAgentLayer, {resolveUseMemory}    from './createAgentLayer.mjs';
 import createApp                               from './createApp.mjs';
+import createDeployConfig                      from './createDeployConfig.mjs';
 import createDocsEntry                         from './createDocsEntry.mjs';
 import createGitignore                         from './createGitignore.mjs';
 import createIndexHtml                         from './createIndexHtml.mjs';
@@ -109,6 +110,7 @@ program
     .option('--json',                                       'print --list-templates output as JSON')
     .option('--docs',                                       'add the API docs of the engine and your own classes; their data comes from `npm run generate-docs-json`')
     .option('--with-tests',                                 'add a Playwright smoke test scaffold (playwright.config.mjs, test/playwright/smoke.spec.mjs, npm test)')
+    .addOption(new Option('--deploy <target>',              'add production deploy config (github-pages, cloudflare-pages, docker-nginx) for a new or existing (-w) workspace').choices(createDeployConfig.targets))
     .option('--no-agent',                                   'skip the coding-agent layer (AGENTS.md, CLAUDE.md, the app skills, the Neural Link in development)')
     .option('--agent-only',                                 'add the coding-agent layer to the existing workspace named by -w, then exit')
     .option('--sync',                                       'refresh neo-agent-skills, skill links, and missing MCP configs in an existing workspace (requires --agent-only)')
@@ -172,6 +174,27 @@ if (!programOpts.info) {
     }
     if (programOpts.upgrade && programOpts.agentOnly) {
         program.error('--upgrade cannot be combined with --agent-only.');
+    }
+    if (programOpts.agentOnly && programOpts.deploy) {
+        program.error('--agent-only updates the coding-agent layer; --deploy cannot be combined with it.');
+    }
+}
+
+// `--deploy <target>` against an existing workspace adds only its deploy files and exits, unless the run also
+// asks to scaffold an app into it.
+if (programOpts.deploy && !programOpts.info && !programOpts.agentOnly && !programOpts.appName) {
+    const deployWorkspace = path.resolve(cwd, programOpts.workspace ?? '.');
+
+    if (fs.existsSync(path.join(deployWorkspace, 'package.json'))) {
+        const {written, skipped} = createDeployConfig.init(deployWorkspace, programOpts.deploy, fs, os, path);
+
+        if (written.length) {
+            console.log(`Added ${programOpts.deploy} deploy config: ${written.join(', ')}`);
+        }
+        if (skipped.length) {
+            console.log(`Kept existing deploy config: ${skipped.join(', ')}`);
+        }
+        process.exit(0);
     }
 }
 
@@ -446,6 +469,17 @@ if (programOpts.info) {
 
             if (programOpts.withTests) {
                 createTestScaffold.init(appName, workspace, fs, os, path);
+            }
+
+            const deployResult = programOpts.deploy
+                ? createDeployConfig.init(workspace, programOpts.deploy, fs, os, path)
+                : null;
+
+            if (deployResult?.written.length) {
+                console.log(`Deploy config (${programOpts.deploy}): ${deployResult.written.join(', ')}`);
+            }
+            if (deployResult?.skipped.length) {
+                console.log(`Kept existing deploy config: ${deployResult.skipped.join(', ')}`);
             }
 
             if (useAgent) {

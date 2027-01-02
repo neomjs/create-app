@@ -1,0 +1,21 @@
+/*
+  X-Content-Type-Options: nosniff
+
+/*.mjs
+  Content-Type: application/javascript; charset=utf-8
+  Cache-Control: public, max-age=0, must-revalidate
+
+/*.js
+  Content-Type: application/javascript; charset=utf-8
+  Cache-Control: public, max-age=0, must-revalidate
+
+/*.json
+  Content-Type: application/json; charset=utf-8
+  Cache-Control: no-cache
+
+/*.html
+  Cache-Control: no-cache
+
+/chunks/*
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
