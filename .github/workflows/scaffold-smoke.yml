@@ -39,4 +39,7 @@ jobs:
         run: node scripts/test-ci-smoke-matrix.mjs
 
       - name: End-to-end scaffold smoke matrix
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: npm run test:smoke

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * @summary Cross-platform unit tests for `scripts/ci-smoke-matrix.mjs`: CLI option parsing, shell-free Windows/POSIX
- * spawn construction, JSON and Codex TOML validators, workspace/agent-layer verifiers, dynamic template coverage,
- * and guaranteed temp-directory cleanup on both success and failure.
+ * @summary Cross-platform unit tests for `scripts/ci-smoke-matrix.mjs`: CLI option parsing, JSON & Codex config
+ * verification, phase-timing extraction, workspace/agent-layer checks, dynamic template coverage, bounded parallel
+ * execution, and guaranteed temp-directory cleanup on both success and failure.
  */
 
 import assert                                       from 'node:assert/strict';
@@ -12,8 +12,8 @@ import path                                         from 'node:path';
 import {AI_CLIENT_ENVIRONMENT, NEURAL_LINK_PACKAGE} from '../tasks/createAgentLayer.mjs';
 import {listTemplates}                              from '../tasks/templates/registry.mjs';
 import {
-    assertAgentLayer, assertValidCodexToml, assertWorkspaceOutput,
-    buildNodeSpawn, buildSmokeCases, parseCliArgs, parseJsonFile, runSmokeMatrix
+    assertAgentLayer, assertWorkspaceOutput, buildSmokeCases,
+    extractPhaseTimings, parseCliArgs, parseJsonFile, runSmokeMatrix
 } from './ci-smoke-matrix.mjs';
 
 const
@@ -21,20 +21,14 @@ const
     write = (file, content) => { fs.mkdirSync(path.dirname(file), {recursive: true}); fs.writeFileSync(file, content) };
 
 try {
-    // ── CLI argument parsing & shell-free Windows/POSIX spawn ────────────────────────────────────
-    assert.deepEqual(parseCliArgs([]), {cases: [], keepTmp: false});
-    assert.deepEqual(parseCliArgs(['--keep-tmp', '--case', 'standard,docs']), {cases: ['standard', 'docs'], keepTmp: true});
-    assert.throws(() => parseCliArgs(['--case']), /--case requires a case id/);
-    assert.throws(() => parseCliArgs(['--unknown']), /Unknown option/);
-
-    const winSpawn = buildNodeSpawn('C:\\Users\\Runner Admin\\create-app\\tasks\\neo-app.mjs', ['-w', 'smoke-standard', '-s', 'false'], {
-        cwd: 'C:\\Users\\Runner Admin\\AppData\\Local\\Temp\\smoke', execPath: 'C:\\Program Files\\nodejs\\node.exe'
+    // ── CLI argument parsing ─────────────────────────────────────────────────────────────────────
+    assert.deepEqual(parseCliArgs([]), {cases: [], concurrency: 3, keepTmp: false});
+    assert.deepEqual(parseCliArgs(['--keep-tmp', '--concurrency', '2', '--case', 'standard,docs']), {
+        cases: ['standard', 'docs'], concurrency: 2, keepTmp: true
     });
-    assert.equal(winSpawn.command, 'C:\\Program Files\\nodejs\\node.exe');
-    assert.deepEqual(winSpawn.args, ['C:\\Users\\Runner Admin\\create-app\\tasks\\neo-app.mjs', '-w', 'smoke-standard', '-s', 'false']);
-    assert.equal(winSpawn.options.shell, false);
-    assert.equal(winSpawn.options.windowsHide, true);
-    assert.deepEqual(winSpawn.options.stdio, ['ignore', 'pipe', 'pipe']);
+    assert.throws(() => parseCliArgs(['--case']), /--case requires a case id/);
+    assert.throws(() => parseCliArgs(['--concurrency', '0']), /--concurrency requires a positive integer/);
+    assert.throws(() => parseCliArgs(['--unknown']), /Unknown option/);
 
     // ── Dynamic smoke matrix covers standard, every registered template, docs, and agent-only ────
     const templates = listTemplates(), cases = buildSmokeCases(templates), ids = cases.map(item => item.id);
@@ -42,12 +36,12 @@ try {
     for (const template of templates) {
         const match = cases.find(item => item.id === `template:${template.name}`);
         assert.ok(match, `includes dynamic template:${template.name}`);
-        assert.deepEqual(match.args, ['--template', template.name, '-w', `smoke-template-${template.name}`, '-s', 'false'])
+        assert.deepEqual(match.args, ['--template', template.name, '-w', `smoke-template-${template.name}`, '-s', 'false', '--timing'])
     }
     assert.ok(buildSmokeCases([{name: 'future-starter', defaults: {appName: 'Future', themes: 'all', useSharedWorkers: 'yes', workspace: 'future'}}])
         .some(item => item.id === 'template:future-starter'));
 
-    // ── JSON and Codex TOML config validators ────────────────────────────────────────────────────
+    // ── JSON validator & generator --timing phase extraction ─────────────────────────────────────
     write(path.join(root, 'valid.json'), '{"ok": true}\n');
     write(path.join(root, 'array.json'), '[1, 2]\n');
     write(path.join(root, 'broken.json'), '{broken');
@@ -56,11 +50,9 @@ try {
     assert.throws(() => parseJsonFile(path.join(root, 'broken.json')), /invalid JSON/);
     assert.throws(() => parseJsonFile(path.join(root, 'missing.json')), /expected file to exist/);
 
-    const validToml = ['# comment', '[mcp_servers.neural-link]', 'command = "npx"', `args = ["-y", "${NEURAL_LINK_PACKAGE}"]`, ''].join('\r\n');
-    assert.equal(assertValidCodexToml(validToml, ['neural-link']).get('mcp_servers.neural-link').command, '"npx"');
-    assert.throws(() => assertValidCodexToml('[mcp_servers.other]\ncommand = "npx"\n', ['neural-link']), /missing \[mcp_servers\.neural-link\]/);
-    assert.throws(() => assertValidCodexToml('[mcp_servers.neural-link\ncommand = "npx"\n', ['neural-link']), /malformed table header/);
-    assert.throws(() => assertValidCodexToml('[mcp_servers.neural-link]\ncommand = "npx\n', ['neural-link']), /unclosed string literal/);
+    assert.deepEqual(extractPhaseTimings(
+        'Total time: 9.12s\nPhase timings:\n  scaffold: 0.08s\n  npm install: 6.40s\n  agent layer: 0.21s\n  theme build: 2.38s\n  total: 9.12s\n'
+    ), ['scaffold: 0.08s', 'npm install: 6.40s', 'agent layer: 0.21s', 'theme build: 2.38s']);
 
     // ── Workspace & coding-agent layer verifiers against synthetic fixtures ──────────────────────
     const ws = path.join(root, 'fixture-ws');
@@ -83,7 +75,7 @@ try {
         '.mcp.json'                                : JSON.stringify({mcpServers: {custom: {command: 'npx', args: ['-y', 'custom-mcp']}, 'neural-link': {command: 'npx', args: ['-y', NEURAL_LINK_PACKAGE]}}}),
         '.vscode/mcp.json'                         : JSON.stringify({servers: {'neural-link': {type: 'stdio', command: 'npx', args: ['-y', NEURAL_LINK_PACKAGE]}}}),
         '.cursor/mcp.json'                         : JSON.stringify({mcpServers: {'neural-link': {command: 'npx', args: ['-y', NEURAL_LINK_PACKAGE]}}}),
-        '.codex/config.toml'                       : `[mcp_servers.neural-link]\ncommand = "npx"\nargs = ["-y", "${NEURAL_LINK_PACKAGE}"]\n`,
+        '.codex/config.toml'                       : `[mcp_servers.neural-link]\ncommand = "npx"\nargs    = ["-y", "${NEURAL_LINK_PACKAGE}"]\n`,
         '.agents/skills/neo-app-authoring/SKILL.md': '# Authoring\n',
         '.agents/skills/neural-link/SKILL.md'      : '# Neural Link\n',
         '.claude/skills/neo-app-authoring/SKILL.md': '# Authoring\n',
@@ -97,6 +89,10 @@ try {
     assertWorkspaceOutput(ws, {appName: 'SmokeApp', themeSpec: 'neo-theme-neo-light', useSharedWorkers: false, absentPaths: ['docs']});
     assertAgentLayer(ws, {extraMcpServers: ['custom']});
 
+    write(path.join(ws, '.codex', 'config.toml'), '[mcp_servers.other]\ncommand = "npx"\n');
+    assert.throws(() => assertAgentLayer(ws), /\.codex\/config\.toml configures \[mcp_servers\.neural-link\]/);
+    write(path.join(ws, '.codex', 'config.toml'), `[mcp_servers.neural-link]\ncommand = "npx"\nargs    = ["-y", "${NEURAL_LINK_PACKAGE}"]\n`);
+
     write(path.join(ws, 'README.md'), 'Run cd __WORKSPACE__\n');
     assert.throws(() => assertWorkspaceOutput(ws, {appName: 'SmokeApp', themeSpec: 'neo-theme-neo-light', useSharedWorkers: false}), /unreplaced placeholder/);
     fs.rmSync(path.join(ws, 'README.md'));
@@ -104,18 +100,29 @@ try {
     write(path.join(ws, 'apps', 'smokeapp', 'broken.mjs'), 'export const bad = (\n');
     assert.throws(() => assertWorkspaceOutput(ws, {appName: 'SmokeApp', themeSpec: 'neo-theme-neo-light', useSharedWorkers: false}), /syntax check failed/);
 
-    // ── Temp directory is removed in finally on both success and failure ─────────────────────────
+    // ── Bounded parallel execution & guaranteed temp cleanup on both success and failure ─────────
     let failedRoot = null;
-    assert.throws(() => runSmokeMatrix({
+    await assert.rejects(() => runSmokeMatrix({
         caseList : [{id: 'boom', workspace: 'boom-ws', args: [], setup(dir) { failedRoot = path.dirname(dir); fs.mkdirSync(dir, {recursive: true}) }, verify() {}}],
-        spawnImpl: () => ({status: 2, stdout: '', stderr: 'simulated failure'})
+        spawnImpl: async () => ({status: 2, stdout: '', stderr: 'simulated failure'})
     }), /\[boom\] generator failed \(exit 2\)/);
     assert.ok(failedRoot && !fs.existsSync(failedRoot), 'temp root cleaned up even after generator failure');
 
-    const okRun = runSmokeMatrix({
-        caseList : [{id: 'ok', workspace: 'ok-ws', args: [], verify() {}}],
-        spawnImpl: () => ({status: 0, stdout: '', stderr: ''})
+    let inFlight = 0, peakInFlight = 0;
+    const okRun = await runSmokeMatrix({
+        concurrency: 3,
+        caseList   : ['a', 'b', 'c', 'd'].map(id => ({id, workspace: `ws-${id}`, args: ['--timing'], verify() {}})),
+        spawnImpl  : async () => {
+            inFlight++;
+            peakInFlight = Math.max(peakInFlight, inFlight);
+            await new Promise(resolve => setTimeout(resolve, 25));
+            inFlight--;
+            return {status: 0, stdout: 'Phase timings:\n  scaffold: 0.05s\n  npm install: 1.00s\n  agent layer: 0.10s\n  theme build: 0.50s\n', stderr: ''}
+        }
     });
+    assert.equal(peakInFlight, 3, 'runs up to 3 cases concurrently');
+    assert.equal(okRun.results.length, 4);
+    assert.deepEqual(okRun.results[0].timings, ['scaffold: 0.05s', 'npm install: 1.00s', 'agent layer: 0.10s', 'theme build: 0.50s']);
     assert.equal(fs.existsSync(okRun.root), false, 'temp root cleaned up after success')
 } finally {
     fs.rmSync(root, {recursive: true, force: true, maxRetries: 5, retryDelay: 200})

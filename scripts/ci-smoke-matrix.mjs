@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 /**
  * @summary Cross-platform end-to-end scaffold smoke matrix for `neo-app`: runs standard, every registered template
- * (`tasks/templates/registry.mjs`), `--docs`, and `--agent-only` in an isolated `os.tmpdir()` root cleaned up in `finally`.
+ * (`tasks/templates/registry.mjs`), `--docs`, and `--agent-only` in parallel inside an isolated `os.tmpdir()` root
+ * cleaned up in `finally`, printing generator `--timing` phase breakdowns behind each `[PASS]`.
  */
 
 import assert                                       from 'node:assert/strict';
-import {spawnSync}                                  from 'node:child_process';
+import {spawn, spawnSync}                           from 'node:child_process';
 import fs                                           from 'node:fs';
 import os                                           from 'node:os';
 import path                                         from 'node:path';
@@ -14,19 +15,21 @@ import {AI_CLIENT_ENVIRONMENT, NEURAL_LINK_PACKAGE} from '../tasks/createAgentLa
 import {listTemplates}                              from '../tasks/templates/registry.mjs';
 
 const
-    generatorPath    = fileURLToPath(new URL('../tasks/neo-app.mjs', import.meta.url)),
-    defaultTimeoutMs = 420_000,
-    placeholderRe    = /__(?:APP_NAME|APP_PATH|WORKSPACE)__/,
-    textExtensions   = new Set(['.css', '.html', '.json', '.md', '.mjs', '.toml', '.yml', '.yaml']);
+    generatorPath      = fileURLToPath(new URL('../tasks/neo-app.mjs', import.meta.url)),
+    defaultConcurrency = 3,
+    defaultTimeoutMs   = 420_000,
+    phaseNames         = ['scaffold', 'npm install', 'agent layer', 'theme build'],
+    placeholderRe      = /__(?:APP_NAME|APP_PATH|WORKSPACE)__/,
+    textExtensions     = new Set(['.css', '.html', '.json', '.md', '.mjs', '.toml', '.yml', '.yaml']);
 
 /**
- * @summary Parses CLI flags (`--case <id>` and `--keep-tmp`) for the smoke runner.
+ * @summary Parses CLI flags (`--case <id>`, `--concurrency <n>`, and `--keep-tmp`) for the smoke runner.
  * @param {String[]} [argv=process.argv.slice(2)]
- * @returns {{cases: String[], keepTmp: Boolean}}
+ * @returns {{cases: String[], concurrency: Number, keepTmp: Boolean}}
  */
 export function parseCliArgs(argv = process.argv.slice(2)) {
     const cases = [];
-    let keepTmp = false;
+    let concurrency = defaultConcurrency, keepTmp = false;
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i];
         if (arg === '--keep-tmp') keepTmp = true;
@@ -34,26 +37,13 @@ export function parseCliArgs(argv = process.argv.slice(2)) {
             const value = argv[++i];
             if (!value || value.startsWith('-')) throw new Error('--case requires a case id (for example: --case standard)');
             cases.push(...value.split(',').map(item => item.trim()).filter(Boolean))
+        } else if (arg === '--concurrency') {
+            const raw = argv[++i], parsed = Number(raw);
+            if (!raw || !Number.isInteger(parsed) || parsed < 1) throw new Error('--concurrency requires a positive integer');
+            concurrency = parsed
         } else throw new Error(`Unknown option: ${arg}`)
     }
-    return {cases, keepTmp}
-}
-
-/**
- * @summary Builds a shell-free, cross-platform `spawnSync` descriptor for invoking a Node script via `process.execPath`.
- * @param {String}   scriptPath
- * @param {String[]} args
- * @param {Object}   [opts={}]
- * @returns {{command: String, args: String[], options: Object}}
- */
-export function buildNodeSpawn(scriptPath, args, {
-    cwd = process.cwd(), env = process.env, execPath = process.execPath, timeout = defaultTimeoutMs
-} = {}) {
-    return {
-        command: execPath,
-        args   : [scriptPath, ...args],
-        options: {cwd, encoding: 'utf8', env, shell: false, stdio: ['ignore', 'pipe', 'pipe'], timeout, windowsHide: true}
-    }
+    return {cases, concurrency, keepTmp}
 }
 
 /**
@@ -72,57 +62,17 @@ export function parseJsonFile(filePath, label = filePath) {
 }
 
 /**
- * @summary Validates `.codex/config.toml` syntax and verifies every expected `[mcp_servers.<name>]` table.
- * @param {String}   tomlText
- * @param {String[]} [expectedServers=['neural-link']]
- * @param {String}   [label='.codex/config.toml']
- * @returns {Map<String, Object>}
+ * @summary Extracts the four generator `--timing` phase lines (`scaffold`, `npm install`, `agent layer`, `theme build`).
+ * @param {String} stdout
+ * @returns {String[]}
  */
-export function assertValidCodexToml(tomlText, expectedServers = ['neural-link'], label = '.codex/config.toml') {
-    assert.ok(typeof tomlText === 'string' && tomlText.trim().length > 0, `${label}: expected non-empty TOML`);
-    const sections = new Map();
-    let current = '';
-
-    for (const [idx, raw] of tomlText.split(/\r?\n/).entries()) {
-        const lineNo = idx + 1;
-        let quote = null, end = raw.length;
-        for (let i = 0; i < raw.length; i++) {
-            const ch = raw[i];
-            if (quote) {
-                if (ch === '\\' && quote === '"') i++;
-                else if (ch === quote) quote = null
-            } else if (ch === '"' || ch === "'") quote = ch;
-            else if (ch === '#') { end = i; break }
-        }
-        assert.equal(quote, null, `${label}:${lineNo}: unclosed string literal`);
-        const line = raw.slice(0, end).trim();
-        if (!line) continue;
-        if (line.startsWith('[')) {
-            const arr = line.startsWith('[[');
-            assert.ok(arr ? line.endsWith(']]') : line.endsWith(']'), `${label}:${lineNo}: malformed table header "${line}"`);
-            current = line.slice(arr ? 2 : 1, arr ? -2 : -1).trim();
-            assert.ok(current.length > 0, `${label}:${lineNo}: empty table header`);
-            if (!sections.has(current)) sections.set(current, {});
-            continue
-        }
-        const eq = line.indexOf('=');
-        assert.ok(eq > 0, `${label}:${lineNo}: expected key = value, got "${line}"`);
-        const key = line.slice(0, eq).trim(), val = line.slice(eq + 1).trim();
-        assert.ok(key && val, `${label}:${lineNo}: incomplete assignment`);
-        if (!sections.has(current)) sections.set(current, {});
-        sections.get(current)[key] = val
+export function extractPhaseTimings(stdout = '') {
+    const lines = [];
+    for (const phase of phaseNames) {
+        const match = stdout.match(new RegExp(`^\\s*(${phase}:\\s*\\d+\\.\\d+s)\\s*$`, 'm'));
+        if (match) lines.push(match[1])
     }
-
-    for (const name of expectedServers) {
-        const section = sections.get(`mcp_servers.${name}`);
-        assert.ok(section, `${label}: missing [mcp_servers.${name}] table`);
-        assert.equal(section.command, '"npx"', `${label}: [mcp_servers.${name}] must run "npx"`);
-        if (name === 'neural-link') {
-            assert.ok(section.args?.startsWith('[') && section.args?.endsWith(']') && section.args.includes(NEURAL_LINK_PACKAGE),
-                `${label}: [mcp_servers.neural-link] args must reference ${NEURAL_LINK_PACKAGE}`)
-        }
-    }
-    return sections
+    return lines
 }
 
 /**
@@ -152,7 +102,12 @@ export function assertAgentLayer(workspace, {extraMcpServers = []} = {}) {
     }
     const codexPath = path.join(workspace, '.codex', 'config.toml');
     assert.ok(fs.existsSync(codexPath), '.codex/config.toml exists');
-    assertValidCodexToml(fs.readFileSync(codexPath, 'utf8'), ['neural-link']);
+    const escapedPkg = NEURAL_LINK_PACKAGE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    assert.match(
+        fs.readFileSync(codexPath, 'utf8'),
+        new RegExp(`\\[mcp_servers\\.neural-link\\]\\r?\\ncommand\\s*=\\s*"npx"\\r?\\nargs\\s*=\\s*\\["-y",\\s*"${escapedPkg}"\\]`),
+        '.codex/config.toml configures [mcp_servers.neural-link]'
+    );
 
     for (const relDir of [path.join('.agents', 'skills'), path.join('.claude', 'skills')]) {
         const fullDir = path.join(workspace, relDir);
@@ -257,7 +212,7 @@ export function assertWorkspaceOutput(workspace, {appName, themeSpec, useSharedW
 export function buildSmokeCases(templates = listTemplates()) {
     const cases = [{
         id: 'standard', workspace: 'smoke-standard',
-        args: ['-w', 'smoke-standard', '-n', 'SmokeApp', '-t', 'neo-theme-neo-light', '-u', 'no', '-s', 'false'],
+        args: ['-w', 'smoke-standard', '-n', 'SmokeApp', '-t', 'neo-theme-neo-light', '-u', 'no', '-s', 'false', '--timing'],
         verify(workspace) {
             assertWorkspaceOutput(workspace, {
                 appName: 'SmokeApp', themeSpec: 'neo-theme-neo-light', useSharedWorkers: false, absentPaths: ['docs'],
@@ -269,7 +224,7 @@ export function buildSmokeCases(templates = listTemplates()) {
     for (const template of templates) {
         const ws = `smoke-template-${template.name}`;
         cases.push({
-            id: `template:${template.name}`, workspace: ws, args: ['--template', template.name, '-w', ws, '-s', 'false'],
+            id: `template:${template.name}`, workspace: ws, args: ['--template', template.name, '-w', ws, '-s', 'false', '--timing'],
             verify(workspace) {
                 assertWorkspaceOutput(workspace, {
                     appName: template.defaults.appName, themeSpec: template.defaults.themes,
@@ -281,7 +236,7 @@ export function buildSmokeCases(templates = listTemplates()) {
     }
     cases.push({
         id: 'docs', workspace: 'smoke-docs',
-        args: ['-w', 'smoke-docs', '-n', 'DocsSmoke', '-t', 'neo-theme-neo-light', '-u', 'no', '-s', 'false', '--docs'],
+        args: ['-w', 'smoke-docs', '-n', 'DocsSmoke', '-t', 'neo-theme-neo-light', '-u', 'no', '-s', 'false', '--docs', '--timing'],
         verify(workspace) {
             assertWorkspaceOutput(workspace, {
                 appName: 'DocsSmoke', themeSpec: 'neo-theme-neo-light', useSharedWorkers: false,
@@ -300,7 +255,7 @@ export function buildSmokeCases(templates = listTemplates()) {
             assert.ok(Array.isArray(docsConfig.themes) && docsConfig.themes.length > 0)
         }
     }, {
-        id: 'agent-only', workspace: 'smoke-agent-only', args: ['--agent-only', '-w', 'smoke-agent-only'],
+        id: 'agent-only', workspace: 'smoke-agent-only', args: ['--agent-only', '-w', 'smoke-agent-only', '--timing'],
         setup(workspace) {
             fs.mkdirSync(path.join(workspace, 'apps', 'existing'), {recursive: true});
             fs.writeFileSync(path.join(workspace, 'package.json'), JSON.stringify({name: 'existing-app', version: '0.1.0', private: true}, null, 4) + '\n');
@@ -321,12 +276,33 @@ export function buildSmokeCases(templates = listTemplates()) {
     return cases
 }
 
+/** @summary Runs `tasks/neo-app.mjs` asynchronously without a shell and captures status, stdout, and stderr. */
+function runGenerator(args, cwd) {
+    return new Promise(resolve => {
+        const child = spawn(process.execPath, [generatorPath, ...args], {
+            cwd, env: process.env, shell: false, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true
+        });
+        let stdout = '', stderr = '', timedOut = false;
+        const timer = setTimeout(() => { timedOut = true; child.kill() }, defaultTimeoutMs);
+        child.stdout.on('data', chunk => { stdout += chunk });
+        child.stderr.on('data', chunk => { stderr += chunk });
+        child.on('error', error => { clearTimeout(timer); resolve({error, signal: null, status: null, stderr, stdout}) });
+        child.on('close', (status, signal) => {
+            clearTimeout(timer);
+            const error = timedOut ? new Error(`timed out after ${defaultTimeoutMs}ms`) : undefined;
+            resolve({error, signal, status, stderr, stdout})
+        })
+    })
+}
+
 /**
- * @summary Runs selected smoke cases in an isolated `os.tmpdir()` root and always deletes it in `finally`.
+ * @summary Runs selected smoke cases in parallel inside an isolated `os.tmpdir()` root and always deletes it in `finally`.
  * @param {Object}   [opts={}]
- * @returns {{root: String, results: Object[], totalMs: Number}}
+ * @returns {Promise<{root: String, results: Object[], totalMs: Number}>}
  */
-export function runSmokeMatrix({cases: selectedIds = [], keepTmp = false, caseList = null, spawnImpl = spawnSync} = {}) {
+export async function runSmokeMatrix({
+    cases: selectedIds = [], concurrency = defaultConcurrency, keepTmp = false, caseList = null, spawnImpl = runGenerator
+} = {}) {
     const allCases = caseList ?? buildSmokeCases();
     const selected = selectedIds.length > 0
         ? selectedIds.map(id => {
@@ -336,25 +312,36 @@ export function runSmokeMatrix({cases: selectedIds = [], keepTmp = false, caseLi
         })
         : allCases;
 
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'neo-app-smoke-matrix-'));
-    const results = [], started = Date.now();
-    console.log(`ci-smoke-matrix: running ${selected.length} case(s) on ${process.platform} (${process.arch}, Node ${process.version})`);
+    const root    = fs.mkdtempSync(path.join(os.tmpdir(), 'neo-app-smoke-matrix-'));
+    const workers = Math.min(Math.max(1, concurrency), Math.max(1, selected.length));
+    const results = new Array(selected.length), started = Date.now();
+    let nextIndex = 0, firstError = null;
+    console.log(`ci-smoke-matrix: running ${selected.length} case(s) (concurrency ${workers}) on ${process.platform} (${process.arch}, Node ${process.version})`);
 
     try {
-        for (const smokeCase of selected) {
-            const workspace = path.join(root, smokeCase.workspace), caseStart = Date.now();
-            smokeCase.setup?.(workspace);
-            const spec = buildNodeSpawn(generatorPath, smokeCase.args, {cwd: root});
-            const run  = spawnImpl(spec.command, spec.args, spec.options);
-            if (run.error || run.status !== 0) {
-                const detail = run.error ? run.error.message : `exit ${run.status ?? run.signal}`;
-                throw new Error(`[${smokeCase.id}] generator failed (${detail})\n--- stdout ---\n${(run.stdout || '').slice(-4000)}\n--- stderr ---\n${(run.stderr || '').slice(-4000)}`)
+        await Promise.all(Array.from({length: workers}, async () => {
+            while (nextIndex < selected.length && !firstError) {
+                const index = nextIndex++, smokeCase = selected[index];
+                try {
+                    const workspace = path.join(root, smokeCase.workspace), caseStart = Date.now();
+                    smokeCase.setup?.(workspace);
+                    const run = await spawnImpl(smokeCase.args, root);
+                    if (run.error || run.status !== 0) {
+                        const detail = run.error ? run.error.message : `exit ${run.status ?? run.signal}`;
+                        throw new Error(`[${smokeCase.id}] generator failed (${detail})\n--- stdout ---\n${(run.stdout || '').slice(-4000)}\n--- stderr ---\n${(run.stderr || '').slice(-4000)}`)
+                    }
+                    smokeCase.verify(workspace);
+                    const elapsedMs = Date.now() - caseStart;
+                    const timings   = extractPhaseTimings(run.stdout);
+                    results[index]  = {id: smokeCase.id, elapsedMs, timings};
+                    const detail    = timings.length ? `\n${timings.map(line => `    ${line}`).join('\n')}` : '';
+                    console.log(`  [PASS] ${smokeCase.id} (${(elapsedMs / 1000).toFixed(2)}s)${detail}`)
+                } catch (error) {
+                    firstError ??= error
+                }
             }
-            smokeCase.verify(workspace);
-            const elapsedMs = Date.now() - caseStart;
-            results.push({id: smokeCase.id, elapsedMs});
-            console.log(`  [PASS] ${smokeCase.id} (${(elapsedMs / 1000).toFixed(2)}s)`)
-        }
+        }));
+        if (firstError) throw firstError;
         const totalMs = Date.now() - started;
         console.log(`ci-smoke-matrix: all ${results.length} case(s) passed in ${(totalMs / 1000).toFixed(2)}s.`);
         return {root, results, totalMs}
@@ -368,6 +355,8 @@ export function runSmokeMatrix({cases: selectedIds = [], keepTmp = false, caseLi
 }
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
-    try { runSmokeMatrix(parseCliArgs()) }
-    catch (error) { console.error(`ci-smoke-matrix: FAILED\n${error.stack || error.message}`); process.exit(1) }
+    runSmokeMatrix(parseCliArgs()).catch(error => {
+        console.error(`ci-smoke-matrix: FAILED\n${error.stack || error.message}`);
+        process.exit(1)
+    })
 }
