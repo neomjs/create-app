@@ -8,6 +8,7 @@ import MainStore          from '../store/MainStore.mjs';
 import SearchField        from '../../../node_modules/neo.mjs/src/form/field/Search.mjs';
 import SelectField        from '../../../node_modules/neo.mjs/src/form/field/Select.mjs';
 import StateProvider      from '../../../node_modules/neo.mjs/src/state/Provider.mjs';
+import ThemeSwitcher      from '../../../node_modules/neo.mjs/src/button/ThemeSwitcher.mjs';
 import ViewportController from './ViewportController.mjs';
 
 const currencyFormatter = new Intl.NumberFormat('en-US', {
@@ -84,15 +85,9 @@ class Viewport extends BaseViewport {
                             : '0 in review'
                     }
                 }, {
-                    module         : Button,
-                    cls            : ['gw-btn', 'gw-theme-btn'],
-                    flex           : 'none',
-                    handler        : 'onThemeToggleClick',
-                    iconCls        : 'fa-solid fa-moon',
-                    reference      : 'themeButton',
-                    text           : 'Dark theme',
-                    tooltip        : 'Switch between light and dark theme',
-                    useRippleEffect: false
+                    module   : ThemeSwitcher,
+                    flex     : 'none',
+                    reference: 'themeButton'
                 }]
             }]
         }, {

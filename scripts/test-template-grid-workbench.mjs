@@ -220,20 +220,21 @@ try {
         assert.match(viewport, /disabled\s*:\s*data\s*=>\s*!data\.canRedo/);
         assert.match(viewport, /No orders match the current filters\./);
         assert.match(viewport, /hidden:\s*data\s*=>\s*data\.visibleRows > 0/);
+        assert.match(viewport, /import ThemeSwitcher\s+from '\.\.\/\.\.\/\.\.\/node_modules\/neo\.mjs\/src\/button\/ThemeSwitcher\.mjs';/);
+        assert.match(viewport, /module\s*:\s*ThemeSwitcher/);
         assert.doesNotMatch(viewport, /^\s*theme\s*:\s*'neo-theme-neo-light'/m,
             'Viewport omits hardcoded light theme so desktop dark/light preference takes effect');
 
         assert.match(controller, /onFilterChange\(\{component,\s*value\}\)/);
-        assert.doesNotMatch(controller, /\b(?:onCategoryChange|onStatusChange|onSearchChange|clearingFilters)\b/,
-            'ViewportController eliminates duplicate filter handlers and re-entrancy flag');
-        assert.ok(controller.split('\n').length <= 190,
-            `ViewportController stays concise (${controller.split('\n').length} lines <= 190)`);
+        assert.doesNotMatch(controller, /\b(?:onCategoryChange|onStatusChange|onSearchChange|clearingFilters|onThemeToggleClick|syncThemeButton)\b/,
+            'ViewportController eliminates duplicate filter handlers, re-entrancy flag, and hand-rolled theme toggle');
+        assert.ok(controller.split('\n').length <= 170,
+            `ViewportController stays concise (${controller.split('\n').length} lines <= 170)`);
         assert.match(controller, /observeConfig\(history,\s*'canUndo'/);
         assert.match(controller, /observeConfig\(history,\s*'canRedo'/);
-        assert.match(controller, /neo-theme-neo-dark/);
-        assert.match(controller, /neo-theme-neo-light/);
 
-        assert.match(css, /\.neo-theme-neo-dark/);
+        assert.doesNotMatch(css, /--gw-/, 'Viewport.css uses Engine theme roles instead of private --gw-* palette');
+        assert.match(css, /--neo-color-background-canvas/);
         assert.match(css, /\.gw-empty-state/);
 
         // README includes cd <workspace> before commands and describes double-click cell editing accurately
