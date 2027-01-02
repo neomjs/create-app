@@ -10,8 +10,8 @@ const currencyFormatter = new Intl.NumberFormat('en-US', {
 const integerFormatter = new Intl.NumberFormat('en-US');
 
 /**
- * @summary Coordinates toolbar filtering, non-hydrating summary aggregation, `Neo.data.StoreHistory` Undo/Redo,
- * and light/dark theme switching for the Grid Workbench.
+ * @summary Coordinates toolbar filtering, non-hydrating summary aggregation, and `Neo.data.StoreHistory` Undo/Redo
+ * for the Grid Workbench.
  *
  * @class __APP_NAME__.view.ViewportController
  * @extends Neo.controller.Component
@@ -76,8 +76,7 @@ class ViewportController extends ComponentController {
         }
 
         me.syncSummary();
-        me.syncHistoryState();
-        me.syncThemeButton()
+        me.syncHistoryState()
     }
 
     /** @summary Applies any toolbar filter field (`search`, `category`, `status`) to `MainStore`. */
@@ -132,13 +131,6 @@ class ViewportController extends ComponentController {
         this.syncSummary(`${label} (${count} ${count === 1 ? 'row' : 'rows'}).`)
     }
 
-    /** @summary Toggles the viewport theme between `neo-theme-neo-light` and `neo-theme-neo-dark`. */
-    onThemeToggleClick() {
-        let view = this.component;
-        view.theme = view.getTheme() === 'neo-theme-neo-dark' ? 'neo-theme-neo-light' : 'neo-theme-neo-dark';
-        this.syncThemeButton()
-    }
-
     /** @summary Reverts the most recent edit recorded by `MainStore` history. */
     onUndoClick() {
         this.applyHistory('undo', 'Reverted last edit')
@@ -161,16 +153,6 @@ class ViewportController extends ComponentController {
         if (typeof statusMessage === 'string') next.statusMessage = statusMessage;
 
         this.setState(next)
-    }
-
-    /** @summary Synchronizes the theme button label and icon to describe the opposite theme. @protected */
-    syncThemeButton() {
-        let dark = this.component.getTheme() === 'neo-theme-neo-dark';
-
-        this.getReference('themeButton')?.set({
-            iconCls: dark ? 'fa-solid fa-sun' : 'fa-solid fa-moon',
-            text   : dark ? 'Light theme' : 'Dark theme'
-        })
     }
 }
 
