@@ -1,3 +1,4 @@
+import createBoard         from './board.mjs';
 import createGridWorkbench from './gridWorkbench.mjs';
 import createMultiWindow   from './multiWindow.mjs';
 import createPortfolio     from '../createPortfolio.mjs';
@@ -39,6 +40,17 @@ export const TEMPLATES = Object.freeze({
             themes          : 'neo-theme-neo-light,neo-theme-neo-dark'
         }),
         generate: createGridWorkbench
+    }),
+    board: Object.freeze({
+        name    : 'board',
+        summary : 'Kanban board starter with drag and keyboard card moves, card editing, column filters and live counts.',
+        defaults: Object.freeze({
+            workspace       : 'board-app',
+            appName         : 'BoardApp',
+            useSharedWorkers: 'no',
+            themes          : 'all'
+        }),
+        generate: createBoard
     })
 });
 

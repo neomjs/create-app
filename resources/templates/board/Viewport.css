@@ -1,0 +1,75 @@
+/* The Kanban starter's chrome. Tokens come from the board's own theme sheets so each theme styles it too. */
+.board-viewport {
+    --neo-board-column-width: clamp(240px, calc((100vw - 4 * var(--neo-board-gap, 12px)) / 4), 340px);
+
+    background: var(--neo-board-background);
+    color     : var(--neo-board-color);
+    overflow  : hidden;
+}
+
+.board-viewport .board-toolbar.neo-toolbar {
+    align-items  : center;
+    background   : var(--neo-board-column-background);
+    border-bottom: 1px solid var(--neo-board-column-border-color);
+    flex-wrap    : wrap;
+    gap          : 4px 12px;
+    min-height   : 60px;
+    padding      : 10px 24px;
+}
+
+.board-wordmark {
+    color        : var(--neo-board-card-color);
+    font-size    : 19px;
+    font-weight  : 700;
+    letter-spacing: -.02em;
+    margin-right : 8px;
+}
+
+.board-hint {
+    color    : var(--neo-board-card-muted-color);
+    font-size: 12px;
+}
+
+.board-viewport .board-filter-pill.neo-button {
+    min-height   : 32px;
+    border       : 1px solid var(--neo-board-column-border-color);
+    border-radius: 16px;
+    font-size    : 12px;
+    padding-inline: 12px;
+}
+
+.board-viewport .board-filter-pill.neo-button.pressed {
+    background: var(--neo-board-accent-color);
+    color     : var(--neo-board-on-accent-color, var(--neo-board-background));
+}
+
+.board-viewport .board-add-bar.neo-toolbar {
+    align-items  : center;
+    gap          : 10px;
+    padding      : 10px 24px;
+    border-bottom: 1px solid var(--neo-board-column-border-color);
+}
+
+.board-add-title {
+    min-width: 180px;
+}
+
+.board-viewport .board-add-button.neo-button {
+    flex: none;
+}
+
+.board-viewport .neo-board {
+    flex      : 1;
+    min-height: 0;
+}
+
+@media (max-width: 720px) {
+    .board-hint {
+        display: none;
+    }
+
+    .board-viewport .board-toolbar.neo-toolbar,
+    .board-viewport .board-add-bar.neo-toolbar {
+        padding-inline: 14px;
+    }
+}
