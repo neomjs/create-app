@@ -52,6 +52,9 @@ jobs:
       - name: Multi-window template contract
         run: node scripts/test-template-multi-window.mjs
 
+      - name: Grid workbench template contract
+        run: node scripts/test-template-grid-workbench.mjs
+
       # Last, because it reads npm: before a major is published the pin resolves to nothing, and a step that fails
       # skips every step after it
       - name: Generated devDependencies and build tools match the pinned engine release

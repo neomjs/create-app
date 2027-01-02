@@ -52,6 +52,12 @@ The starter defaults `useSharedWorkers: true` and `themes: neo-theme-neo-light,n
 Editing an item in either window updates both windows immediately with zero `BroadcastChannel` or `localStorage` glue, closing the secondary window restores the panel back into the primary window without state loss, and popup-blocked browsers stay usable with an inline notice.
 Use `-w <folder>` and `-n <AppName>` to choose another folder or app name, or `-s false` to skip starting the server.
 
+### Start a 50,000-row Turbo Grid Workbench
+
+Run `npx neo-app@latest --template grid-workbench` in the parent directory where you want your new `grid-workbench/` workspace.
+The starter defaults `themes: all` and `useSharedWorkers: no`, generating a buffered 50,000-row `Neo.grid.Container` backed by a Turbo-mode `Neo.data.Store` (`autoInitRecords: false`), live search and category/status filters (`reapplyOnRecordChange: true`), inline text and numeric cell editing (`Neo.grid.plugin.CellEditing`), non-hydrating summary totals, `Neo.data.StoreHistory` Undo/Redo controls, and a light/dark theme switcher.
+Use `-w <folder>` and `-n <AppName>` to choose another folder or app name, or `-s false` to skip starting the server.
+
 ### Start the standard app
 
 > npx neo-app
@@ -108,7 +114,7 @@ npx neo-app -w workspace -n MyApp -t all -u no -s false
 ```
 
 If an answer is missing, the generator lists the required options before creating the workspace.
-Registered starter templates (`--template portfolio`, `--template multi-window`) supply their own defaults.
+Registered starter templates (`--template portfolio`, `--template multi-window`, `--template grid-workbench`) supply their own defaults.
 
 List the registered starter templates and their default flags:
 > npx neo-app --list-templates

@@ -1,5 +1,6 @@
-import createMultiWindow from './multiWindow.mjs';
-import createPortfolio   from '../createPortfolio.mjs';
+import createGridWorkbench from './gridWorkbench.mjs';
+import createMultiWindow   from './multiWindow.mjs';
+import createPortfolio     from '../createPortfolio.mjs';
 
 /**
  * @summary Declarative starter registry: every template's defaults and generator in one place, so `tasks/neo-app.mjs`
@@ -27,6 +28,17 @@ export const TEMPLATES = Object.freeze({
             themes          : 'neo-theme-neo-light,neo-theme-neo-dark'
         }),
         generate: createMultiWindow
+    }),
+    'grid-workbench': Object.freeze({
+        name    : 'grid-workbench',
+        summary : '50,000-row Turbo-mode Grid with live search/filters, inline cell editing, and StoreHistory Undo/Redo.',
+        defaults: Object.freeze({
+            workspace       : 'grid-workbench',
+            appName         : 'GridWorkbench',
+            useSharedWorkers: 'no',
+            themes          : 'all'
+        }),
+        generate: createGridWorkbench
     })
 });
 
