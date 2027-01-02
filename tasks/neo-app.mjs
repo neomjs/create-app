@@ -18,6 +18,7 @@ import createServiceWorker                     from './createServiceWorker.mjs';
 import createTestScaffold                      from './createTestScaffold.mjs';
 import createViewport                          from './createViewport.mjs';
 import createViewportController                from './createViewportController.mjs';
+import upgradeWorkspace                        from './upgradeWorkspace.mjs';
 import {applyTemplateDefaults,
         getTemplate,
         listTemplates}                         from './templates/registry.mjs';
@@ -53,7 +54,9 @@ const
                     : `exit ${result.status}`;
             console.error(chalk.red(`neo-app: ${stepLabel} failed (${detail}) in ${workspace}`));
             if (stepLabel === 'npm install' && !programOpts.agentOnly) {
-                console.error(chalk.yellow('Hint: check your network or proxy settings, or re-run with --skip-install to scaffold without installing.'));
+                console.error(chalk.yellow(programOpts.upgrade
+                    ? 'Hint: check your network or proxy settings, or re-run with --upgrade --skip-install to update files without installing.'
+                    : 'Hint: check your network or proxy settings, or re-run with --skip-install to scaffold without installing.'));
             }
             process.exit(result.status || 1);
         }
@@ -110,6 +113,8 @@ program
     .option('--agent-only',                                 'add the coding-agent layer to the existing workspace named by -w, then exit')
     .option('--sync',                                       'refresh neo-agent-skills, skill links, and missing MCP configs in an existing workspace (requires --agent-only)')
     .option('--force-agents-md',                            'overwrite existing AGENTS.md during --agent-only --sync (with warning)')
+    .option('--upgrade',                                    'upgrade an existing workspace named by -w to the current engine, toolchain, overrides, and MicroLoader, then exit')
+    .option('--dry-run',                                    'preview pending --upgrade changes without writing files or running npm install (requires --upgrade)')
     .option('--skip-install',                               'write the workspace files without running npm install, AGENTS.md generation or the theme build')
     .option('--timing',                                     'print per-phase elapsed durations at completion')
     .option('--verbose',                                    'print per-phase elapsed durations at completion')
@@ -162,12 +167,19 @@ if (!programOpts.info) {
     if (programOpts.agentOnly && programOpts.skipInstall) {
         program.error('--agent-only installs the coding-agent layer; --skip-install cannot be combined with it.');
     }
+    if (programOpts.dryRun && !programOpts.upgrade) {
+        program.error('--dry-run requires --upgrade.');
+    }
+    if (programOpts.upgrade && programOpts.agentOnly) {
+        program.error('--upgrade cannot be combined with --agent-only.');
+    }
 }
 
 const selectedTemplate = programOpts.template ? getTemplate(programOpts.template) : null;
 
 if (selectedTemplate && !programOpts.info) {
     if (programOpts.agentOnly) program.error('--template creates a new workspace; --agent-only updates an existing one.');
+    if (programOpts.upgrade)   program.error('--template creates a new workspace; --upgrade updates an existing one.');
     applyTemplateDefaults(selectedTemplate, programOpts);
 
     if (!/^[A-Za-z][A-Za-z0-9]*$/.test(programOpts.appName)) {
@@ -197,6 +209,55 @@ if (programOpts.info) {
             showNotFound: true
         })
         .then(console.log);
+} else if (programOpts.upgrade) {
+    const
+        npmCmd            = os.platform() === 'win32' ? 'npm.cmd' : 'npm',
+        workspace         = path.resolve(cwd, programOpts.workspace ?? '.'),
+        relativeWorkspace = path.relative(cwd, workspace),
+        displayWorkspace  = relativeWorkspace && !relativeWorkspace.startsWith('..') ? relativeWorkspace : workspace;
+
+    let plan;
+
+    try {
+        plan = upgradeWorkspace.planUpgrade(workspace, fs, os, path, __dirname);
+    } catch (error) {
+        console.error(chalk.red(error.message));
+        process.exit(1);
+    }
+
+    console.log(upgradeWorkspace.formatPlan(plan, {
+        dryRun   : Boolean(programOpts.dryRun),
+        workspace: displayWorkspace
+    }));
+
+    if (!plan.hasChanges || programOpts.dryRun) {
+        process.exit(0);
+    }
+
+    upgradeWorkspace.applyPlan(plan, fs);
+
+    if (programOpts.skipInstall) {
+        console.log(`\nUpdated workspace files. Skipped npm install and the dev theme build. Finish the upgrade with:\n  cd ${displayWorkspace} && npm install && npm run build-themes`);
+        process.exit(0);
+    }
+
+    assertStepOk(
+        spawnSync(npmCmd, ['i'], {encoding: 'utf-8', env: process.env, cwd: workspace, shell: true, stdio: 'inherit'}),
+        'npm install',
+        workspace
+    );
+
+    assertStepOk(
+        spawnSync(process.execPath, ['./node_modules/neo.mjs/buildScripts/build/themes.mjs', '-e', 'dev', '-n'], {
+            cwd  : workspace,
+            env  : process.env,
+            stdio: 'inherit'
+        }),
+        'theme build',
+        workspace
+    );
+
+    console.log(chalk.green('\nWorkspace upgrade complete.'));
 } else if (programOpts.agentOnly) {
     // An existing workspace gets the layer and nothing else: no app, no build, no server.
     const

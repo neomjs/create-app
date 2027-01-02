@@ -121,6 +121,15 @@ List the registered starter templates and their default flags:
 
 Add `--json` for machine-readable output.
 
+### Upgrading an existing workspace
+Upgrade an existing Neo.mjs workspace (`-w <dir>`, defaults to `.`) to the current `neo.mjs` release, managed `devDependencies`, `neo.buildTools`, npm `overrides`, and `src/MicroLoader.mjs` while keeping all custom scripts, dependencies, overrides, `apps/**`, and opt-out coding-agent settings intact:
+> npx neo-app --upgrade -w workspace
+
+Preview the exact `before → after` plan without modifying any files or running `npm install`:
+> npx neo-app --upgrade --dry-run -w workspace
+
+Locally customized `src/MicroLoader.mjs` files are never overwritten (the plan reports them as skipped with local edits preserved); only known older generated loaders are updated. Add `--skip-install` to apply file updates without running `npm install` or rebuilding dev themes.
+
 ### Coding agents
 Every new workspace is ready for a coding agent:
 - `AGENTS.md` explains how the engine works and where its source, guides and examples live in the workspace. `CLAUDE.md` and `GEMINI.md` import it for harnesses that read those file names.

@@ -58,6 +58,9 @@ jobs:
       - name: Smoke harness unit contract
         run: node scripts/test-ci-smoke-matrix.mjs
 
+      - name: Workspace --upgrade contract
+        run: node scripts/test-upgrade-workspace.mjs
+
       # Last, because it reads npm: before a major is published the pin resolves to nothing, and a step that fails
       # skips every step after it
       - name: Generated devDependencies and build tools match the pinned engine release
