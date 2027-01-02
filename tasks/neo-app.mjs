@@ -113,7 +113,7 @@ program
     .option('--agent-only',                                 'add the coding-agent layer to the existing workspace named by -w, then exit')
     .option('--sync',                                       'refresh neo-agent-skills, skill links, and missing MCP configs in an existing workspace (requires --agent-only)')
     .option('--force-agents-md',                            'overwrite existing AGENTS.md during --agent-only --sync (with warning)')
-    .option('--upgrade',                                    'upgrade an existing workspace named by -w to the current engine, toolchain, overrides, and MicroLoader, then exit')
+    .option('--upgrade',                                    'upgrade an existing workspace named by -w to the current engine, toolchain, scripts, overrides, and MicroLoader, then exit')
     .option('--dry-run',                                    'preview pending --upgrade changes without writing files or running npm install (requires --upgrade)')
     .option('--skip-install',                               'write the workspace files without running npm install, AGENTS.md generation or the theme build')
     .option('--timing',                                     'print per-phase elapsed durations at completion')
