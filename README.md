@@ -45,6 +45,13 @@ Use `-w <folder>` and `-n <AppName>` to choose another folder or app name, or `-
 
 ![The generated portfolio with an editable introduction, type specimen and room for selected work](docs/portfolio-preview.jpg)
 
+### Start a multi-window SharedWorker workspace
+
+Run `npx neo-app@latest --template multi-window` in the parent directory where you want your new `multi-window/` workspace.
+The starter defaults `useSharedWorkers: true` and `themes: all`, wiring a single live `Neo.data.Store` in the App SharedWorker across a primary workspace window and a detachable inspector panel powered by `Neo.plugin.Popout` and `childapps/detail/`.
+Editing an item in either window updates both windows immediately with zero `BroadcastChannel` or `localStorage` glue, closing the secondary window restores the panel back into the primary window without state loss, and popup-blocked browsers stay usable with an inline notice.
+Use `-w <folder>` and `-n <AppName>` to choose another folder or app name, or `-s false` to skip starting the server.
+
 ### Start the standard app
 
 > npx neo-app
@@ -101,7 +108,7 @@ npx neo-app -w workspace -n MyApp -t all -u no -s false
 ```
 
 If an answer is missing, the generator lists the required options before creating the workspace.
-The portfolio starter supplies its own defaults.
+Registered starter templates (`--template portfolio`, `--template multi-window`) supply their own defaults.
 
 List the registered starter templates and their default flags:
 > npx neo-app --list-templates
