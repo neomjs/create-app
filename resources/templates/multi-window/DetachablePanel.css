@@ -1,0 +1,133 @@
+.mw-panel {
+    background: var(--neo-color-background-surface-raised, #ffffff);
+    border: 1px solid var(--neo-color-border-default, #d5d9e4);
+    border-radius: var(--neo-radius-large, 12px);
+    color: var(--neo-color-text-default, #141824);
+    display: flex;
+    flex-direction: column;
+    font-family: var(--neo-font-family-sans, system-ui, -apple-system, sans-serif);
+    gap: var(--neo-space-4, 16px);
+    min-width: 0;
+    padding: var(--neo-space-5, 20px);
+    width: 100%;
+}
+
+.mw-panel * {
+    box-sizing: border-box;
+}
+
+.mw-panel > *,
+.mw-panel-form > * {
+    flex: 0 0 auto;
+}
+
+.mw-panel :is(.mw-panel-header, .mw-panel-heading, .mw-panel-form, .mw-field-row) {
+    background: transparent;
+}
+
+.mw-panel-detached {
+    border: 0;
+    border-radius: 0;
+    height: 100%;
+    overflow: auto;
+    padding: clamp(14px, 4vw, 24px);
+}
+
+.mw-panel-header {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--neo-space-2, 8px) var(--neo-space-3, 12px);
+    justify-content: space-between;
+}
+
+.mw-panel-heading {
+    display: flex;
+    flex: 1 1 160px;
+    flex-direction: column;
+    gap: var(--neo-space-1, 4px);
+    min-width: 0;
+}
+
+.mw-panel-title {
+    color: var(--neo-color-text-strong, #0e111a);
+    font-size: 18px;
+    font-weight: 700;
+    margin: 0;
+}
+
+.mw-panel-badge {
+    align-self: flex-start;
+    background: var(--neo-color-background-accent-subtle, #ecf2ff);
+    border-radius: 999px;
+    color: var(--neo-color-text-accent, #304fb8);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 3px 10px;
+}
+
+.mw-panel-detached .mw-panel-badge {
+    background: var(--neo-color-background-success-subtle, #e0fae4);
+    color: var(--neo-color-text-success, #006e30);
+}
+
+.mw-reattach-btn {
+    flex: 0 0 auto;
+}
+
+.mw-panel-meta {
+    color: var(--neo-color-text-muted, #525a72);
+    font-size: 13px;
+    margin: 0;
+}
+
+.neo-form-container.mw-panel-form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--neo-space-3, 12px);
+    min-width: 0;
+    padding: 0;
+}
+
+.neo-form-container.mw-panel-form > * {
+    margin-bottom: 0;
+}
+
+.mw-field-row {
+    display: grid;
+    gap: var(--neo-space-3, 12px);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.mw-field {
+    min-width: 0;
+    width: 100%;
+}
+
+/* Override Text.css flex-basis: 1px so rows="4" renders four readable lines in both docked and detached views. */
+.mw-panel .neo-textarea.label-top > .neo-textfield-input,
+.mw-panel .neo-textarea.label-top > .neo-input-wrapper,
+.mw-panel .neo-textarea.label-top > .neo-input-wrapper > .neo-textfield-input {
+    flex: 0 0 auto;
+    height: auto;
+}
+
+.mw-panel .neo-textarea.label-top textarea.neo-textfield-input {
+    line-height: 1.5;
+    min-height: calc(4 * 1.5em + 16px);
+}
+
+.mw-panel-footer {
+    border-block-start: 1px solid var(--neo-color-border-default, #d5d9e4);
+    color: var(--neo-color-text-muted, #525a72);
+    font-size: 12px;
+    line-height: 1.5;
+    margin: 0;
+    padding-block-start: var(--neo-space-3, 12px);
+}
+
+@media (max-width: 460px) {
+    .mw-field-row {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

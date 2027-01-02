@@ -1,4 +1,5 @@
-import createPortfolio from '../createPortfolio.mjs';
+import createMultiWindow from './multiWindow.mjs';
+import createPortfolio   from '../createPortfolio.mjs';
 
 /**
  * @summary Declarative starter registry: every template's defaults and generator in one place, so `tasks/neo-app.mjs`
@@ -15,6 +16,17 @@ export const TEMPLATES = Object.freeze({
             themes          : 'neo-theme-neo-light'
         }),
         generate: createPortfolio
+    }),
+    'multi-window': Object.freeze({
+        name    : 'multi-window',
+        summary : 'SharedWorker multi-window workspace with one live store and a detachable inspector panel.',
+        defaults: Object.freeze({
+            workspace       : 'multi-window',
+            appName         : 'MultiWindow',
+            useSharedWorkers: 'yes',
+            themes          : 'neo-theme-neo-light,neo-theme-neo-dark'
+        }),
+        generate: createMultiWindow
     })
 });
 

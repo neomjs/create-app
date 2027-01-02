@@ -73,15 +73,21 @@ const
         return timing?.end != null ? timing.end - timing.start : 0;
     },
     // Only the prefix every theme class carries: which classes exist is the installed engine's to say, once its
-    // theme build has mapped them
+    // theme build has mapped them. Accepts `all`, `none`, one `neo-theme-*` class, or a comma-separated list.
     parseTheme = value => {
         const theme = sanitizeInput(value);
 
-        if (!/^(all|none|neo-theme-\S+)$/.test(theme)) {
+        if (/^(all|none)$/.test(theme)) {
+            return theme;
+        }
+
+        const list = theme.split(',').map(item => item.trim()).filter(Boolean);
+
+        if (!list.length || list.some(item => !/^neo-theme-\S+$/.test(item))) {
             throw new InvalidArgumentError('Use a theme class like neo-theme-neo-light, all or none.');
         }
 
-        return theme;
+        return [...new Set(list)].join(',');
     };
 
 program
@@ -447,7 +453,7 @@ if (programOpts.info) {
             if (programOpts.skipInstall) {
                 const choice = programOpts.themes ?? 'neo-theme-neo-light';
 
-                themes = choice === 'all' ? ['all'] : choice === 'none' ? ['none'] : [choice];
+                themes = choice === 'all' ? ['all'] : choice === 'none' ? ['none'] : choice.split(',');
             } else {
                 const choices = [...Object.keys(mapped).sort(), 'all', 'none'],
                       choice  = programOpts.themes ?? (await inquirer.prompt([{
@@ -458,34 +464,42 @@ if (programOpts.info) {
                           default: 'all'
                       }])).themes;
 
-                if (!choices.includes(choice)) {
-                    console.error(chalk.red(`neo-app: the installed engine maps no ${choice}. Choose one of: ${choices.join(', ')}.`));
-                    process.exit(1);
-                }
-
-                themes = [choice];
-
                 if (choice === 'all') {
                     // Every mapped class, the engine's default themes first, so the app still boots in its default theme
                     const {themes: defaults} = (await import(pathToFileURL(path.join(workspace, 'node_modules/neo.mjs/src/DefaultConfig.mjs')).href)).default;
 
                     themes = [...defaults.filter(theme => mapped[theme]), ...Object.keys(mapped).filter(theme => !defaults.includes(theme)).sort()]
+                } else if (choice === 'none') {
+                    themes = ['none'];
+                } else {
+                    const selected = choice.split(','),
+                          unknown  = selected.find(theme => !Object.hasOwn(mapped, theme));
+
+                    if (unknown) {
+                        console.error(chalk.red(`neo-app: the installed engine maps no ${unknown}. Choose one of: ${choices.join(', ')}.`));
+                        process.exit(1);
+                    }
+
+                    themes = selected;
                 }
             }
 
             createNeoConfigJson.init(appName, appPath, fs, mainThreadAddons, os, path, themes, useSharedWorkers, useServiceWorker, useAgent);
             createCssResources .initThemes(appName, workspace, themes, mapped, fs, path);
 
-            if (programOpts.skipInstall) {
-                const relativeWorkspace = path.relative(cwd, workspace),
-                      displayWorkspace  = relativeWorkspace && !relativeWorkspace.startsWith('..') ? relativeWorkspace : workspace;
+            const relativeWorkspace = path.relative(cwd, workspace),
+                  displayWorkspace  = relativeWorkspace && !relativeWorkspace.startsWith('..') ? relativeWorkspace : workspace;
 
+            if (programOpts.skipInstall) {
                 console.log(`\nSkipped npm install, AGENTS.md generation and the theme build. Finish the setup with:\n  cd ${displayWorkspace} && npm install && npm run build-themes`);
                 if (useAgent) {
                     console.log(`  Then generate AGENTS.md (CLAUDE.md imports it):\n  cd ${displayWorkspace} && npx --no-install neo-agent-skills-agents-md --repo neo-app-workspace --audience app --out AGENTS.md`);
                 }
             } else {
                 console.log(`\nThis install holds what dev mode needs. ${chalk.cyan('npm run build-all')} adds the build tools once, then builds dist/development, dist/production and dist/esm.`);
+                if (programOpts.start !== 'true') {
+                    console.log(`\nNext steps:\n  ${chalk.cyan(`cd ${displayWorkspace}`)}\n  ${chalk.cyan('npm run server-start')}`);
+                }
             }
 
             if (programOpts.withTests) {
