@@ -10,12 +10,8 @@ const currencyFormatter = new Intl.NumberFormat('en-US', {
 const integerFormatter = new Intl.NumberFormat('en-US');
 
 /**
- * @summary Coordinates live search and category/status filtering, non-hydrating summary aggregation,
- * `Neo.data.StoreHistory` Undo/Redo actions, and light/dark theme switching for the Grid Workbench.
- *
- * Subscribes to `MainStore` lifecycle events (`filter`, `load`, `recordChange`, `rowsChange`) and observes
- * `store.history.canUndo` / `canRedo` reactively so toolbar controls and summary metrics stay truthful across edits
- * and history replays without hydrating untouched Turbo rows.
+ * @summary Coordinates toolbar filtering, non-hydrating summary aggregation, `Neo.data.StoreHistory` Undo/Redo,
+ * and light/dark theme switching for the Grid Workbench.
  *
  * @class __APP_NAME__.view.ViewportController
  * @extends Neo.controller.Component
@@ -29,107 +25,42 @@ class ViewportController extends ComponentController {
         className: '__APP_NAME__.view.ViewportController'
     }
 
-    /**
-     * Suppresses intermediate filter callbacks while clearing all toolbar filter controls together.
-     * @member {Boolean} clearingFilters=false
-     * @protected
-     */
-    clearingFilters = false
+    /** @summary Executes a `StoreHistory` undo/redo step and updates state when committed. @protected */
+    applyHistory(action, label) {
+        let store = this.getStore('items');
 
-    /**
-     * @summary Detaches store listeners before controller teardown.
-     * @param {...*} args Arguments forwarded to `super.destroy()`
-     */
+        if (store?.history?.[action]()?.status === 'committed') {
+            this.syncHistoryState();
+            this.syncSummary(`${label} (${integerFormatter.format(store.count)} visible rows).`)
+        }
+    }
+
+    /** @summary Detaches store listeners before controller teardown. @param {...*} args */
     destroy(...args) {
-        let me    = this,
-            store = me.getStore('items');
-
-        store?.un({
-            filter      : me.onStoreFilter,
-            load        : me.onStoreLoad,
-            recordChange: me.onStoreRecordChange,
-            rowsChange  : me.onStoreRowsChange,
-            scope       : me
-        });
-
+        this.getStore('items')?.un(this.getStoreListeners());
         super.destroy(...args)
     }
 
-    /**
-     * @summary Applies the selected category filter value to `MainStore`.
-     * @param {Object}      data       SelectField change payload
-     * @param {String|null} data.value Selected category or null for all categories
-     */
-    onCategoryChange({value}) {
-        let me = this;
-
-        if (me.clearingFilters) {
-            return
+    /** @summary Returns the store event listener map shared by setup and teardown. @protected */
+    getStoreListeners() {
+        return {
+            filter      : this.onStoreFilter,
+            load        : this.syncSummary,
+            recordChange: this.onStoreRecordChange,
+            rowsChange  : this.onStoreRowsChange,
+            scope       : this
         }
-
-        let store  = me.getStore('items'),
-            filter = store?.getFilter('category'),
-            next   = value || null;
-
-        if (filter && filter.value !== next) {
-            filter.value = next
-        }
-
-        me.syncSummary(next ? `Filtered category: ${next}.` : 'Showing all categories.')
     }
 
-    /**
-     * @summary Resets search, category, and status filters back to the full 50,000-row view.
-     */
+    /** @summary Clears the search, category, and status fields to restore all rows. */
     onClearFiltersClick() {
-        let me            = this,
-            store         = me.getStore('items'),
-            searchField   = me.getReference('searchField'),
-            categoryField = me.getReference('categoryField'),
-            statusField   = me.getReference('statusField');
-
-        me.clearingFilters = true;
-
-        try {
-            if (searchField?.value) {
-                searchField.value = ''
-            }
-
-            if (categoryField?.value !== null && categoryField?.value !== undefined) {
-                categoryField.value = null
-            }
-
-            if (statusField?.value !== null && statusField?.value !== undefined) {
-                statusField.value = null
-            }
-
-            if (store) {
-                let searchFilter   = store.getSearchFilter(),
-                    categoryFilter = store.getFilter('category'),
-                    statusFilter   = store.getFilter('status');
-
-                if (searchFilter?.value) {
-                    searchFilter.value = ''
-                }
-
-                if (categoryFilter?.value !== null && categoryFilter?.value !== undefined) {
-                    categoryFilter.value = null
-                }
-
-                if (statusFilter?.value !== null && statusFilter?.value !== undefined) {
-                    statusFilter.value = null
-                }
-            }
-        } finally {
-            me.clearingFilters = false
+        for (const ref of ['searchField', 'categoryField', 'statusField']) {
+            let field = this.getReference(ref);
+            if (field) field.value = null
         }
-
-        me.syncSummary('Cleared all filters — showing all 50,000 rows.')
     }
 
-    /**
-     * @summary Wires store and history observers once the viewport, state provider, and toolbar references exist.
-     */
+    /** @summary Wires store and history observers once the viewport and toolbar references exist. */
     onComponentConstructed() {
         super.onComponentConstructed();
 
@@ -137,13 +68,7 @@ class ViewportController extends ComponentController {
             store   = me.getStore('items'),
             history = store?.history;
 
-        store?.on({
-            filter      : me.onStoreFilter,
-            load        : me.onStoreLoad,
-            recordChange: me.onStoreRecordChange,
-            rowsChange  : me.onStoreRowsChange,
-            scope       : me
-        });
+        store?.on(me.getStoreListeners());
 
         if (history) {
             me.observeConfig(history, 'canUndo', me.syncHistoryState.bind(me));
@@ -155,205 +80,94 @@ class ViewportController extends ComponentController {
         me.syncThemeButton()
     }
 
-    /**
-     * @summary Reapplies the next undone edit in `MainStore` history.
-     */
-    onRedoClick() {
+    /** @summary Applies any toolbar filter field (`search`, `category`, `status`) to `MainStore`. */
+    onFilterChange({component, value}) {
         let me     = this,
+            name   = component?.name,
             store  = me.getStore('items'),
-            result = store?.history?.redo();
+            filter = name === 'search' ? store?.getSearchFilter() : store?.getFilter(name),
+            next   = name === 'search' ? String(value ?? '').trim() : (value || null);
 
-        if (result?.status === 'committed') {
-            me.syncHistoryState();
-            me.syncSummary(`Reapplied edit (${integerFormatter.format(store.count)} visible rows).`)
-        }
+        if (filter && filter.value !== next) filter.value = next;
+        if (!store) return;
+
+        let visible = store.count,
+            message = visible === 0
+                ? 'No orders match the current filters.'
+                : store.hasActiveFilters()
+                    ? `Showing ${integerFormatter.format(visible)} matching ${visible === 1 ? 'order' : 'orders'}.`
+                    : `Showing all ${integerFormatter.format(visible)} orders.`;
+
+        me.syncSummary(message)
     }
 
-    /**
-     * @summary Updates the live multi-field `SearchFilter` from the toolbar search input.
-     * @param {Object}      data       SearchField change payload
-     * @param {String|null} data.value Current search text
-     */
-    onSearchChange({value}) {
-        let me = this;
-
-        if (me.clearingFilters) {
-            return
-        }
-
-        let store  = me.getStore('items'),
-            filter = store?.getSearchFilter(),
-            query  = String(value ?? '').trim();
-
-        if (filter && filter.value !== query) {
-            filter.value = query
-        }
-
-        me.syncSummary(query ? `Filtered by "${query}".` : 'Cleared search query.')
+    /** @summary Reapplies the next undone edit in `MainStore` history. */
+    onRedoClick() {
+        this.applyHistory('redo', 'Reapplied edit')
     }
 
-    /**
-     * @summary Applies the selected derived status filter value to `MainStore`.
-     * @param {Object}      data       SelectField change payload
-     * @param {String|null} data.value Selected status or null for all statuses
-     */
-    onStatusChange({value}) {
-        let me = this;
-
-        if (me.clearingFilters) {
-            return
-        }
-
-        let store  = me.getStore('items'),
-            filter = store?.getFilter('status'),
-            next   = value || null;
-
-        if (filter && filter.value !== next) {
-            filter.value = next
-        }
-
-        me.syncSummary(next ? `Filtered status: ${next}.` : 'Showing all statuses.')
-    }
-
-    /**
-     * @summary Refreshes summary metrics whenever filter membership changes outside an in-progress row batch.
-     */
+    /** @summary Refreshes summary metrics whenever filter membership changes outside an active row batch. */
     onStoreFilter() {
-        let me    = this,
-            store = me.getStore('items');
-
-        if (!me.clearingFilters && !store?.isUpdatingRows) {
-            me.syncSummary()
-        }
+        if (!this.getStore('items')?.isUpdatingRows) this.syncSummary()
     }
 
-    /**
-     * @summary Refreshes summary metrics when the store finishes loading data.
-     */
-    onStoreLoad() {
-        this.syncSummary()
-    }
-
-    /**
-     * @summary Updates summary metrics and the live receipt line after a single inline cell edit commits.
-     * @param {Object}          data        Store `recordChange` payload
-     * @param {Object[]}        data.fields Changed field descriptors
-     * @param {Neo.data.Record} data.record Updated record
-     */
+    /** @summary Updates summary metrics and the live receipt after an inline cell edit commits. */
     onStoreRecordChange({fields, record}) {
-        let me    = this,
-            store = me.getStore('items');
-
-        if (!store || store.isUpdatingRows) {
-            return
-        }
+        let store = this.getStore('items');
+        if (!store || store.isUpdatingRows) return;
 
         let primary = fields?.find(field => field.name !== 'lineTotal' && field.name !== 'status') || fields?.[0],
-            detail  = primary ? `${primary.name}: ${primary.oldValue} → ${primary.value}` : 'Updated',
-            total   = currencyFormatter.format(record.lineTotal);
+            detail  = primary ? `${primary.name}: ${primary.oldValue} → ${primary.value}` : 'Updated';
 
-        me.syncHistoryState();
-        me.syncSummary(`${record.orderId} · ${detail} · Line Total ${total} · Status ${record.status}.`)
+        this.syncHistoryState();
+        this.syncSummary(`${record.orderId} · ${detail} · Line Total ${currencyFormatter.format(record.lineTotal)} · Status ${record.status}.`)
     }
 
-    /**
-     * @summary Refreshes summary metrics and history button flags after a batch update or Undo/Redo replay settles.
-     * @param {Object}   data        Store `rowsChange` payload
-     * @param {String[]} data.keys   Updated record keys
-     * @param {String}   data.origin Write origin (`'history'`, `'local'`, etc.)
-     */
+    /** @summary Refreshes summary metrics and history flags after a batch update or Undo/Redo replay. */
     onStoreRowsChange({keys, origin}) {
-        let me    = this,
-            label = origin === 'history' ? 'History replay applied' : 'Updated rows',
+        let label = origin === 'history' ? 'History replay applied' : 'Updated rows',
             count = keys?.length || 0;
 
-        me.syncHistoryState();
-        me.syncSummary(`${label} (${count} ${count === 1 ? 'row' : 'rows'}).`)
+        this.syncHistoryState();
+        this.syncSummary(`${label} (${count} ${count === 1 ? 'row' : 'rows'}).`)
     }
 
-    /**
-     * @summary Toggles the viewport theme between `neo-theme-neo-light` and `neo-theme-neo-dark`.
-     */
+    /** @summary Toggles the viewport theme between `neo-theme-neo-light` and `neo-theme-neo-dark`. */
     onThemeToggleClick() {
-        let me   = this,
-            view = me.component;
-
+        let view = this.component;
         view.theme = view.getTheme() === 'neo-theme-neo-dark' ? 'neo-theme-neo-light' : 'neo-theme-neo-dark';
-        me.syncThemeButton()
+        this.syncThemeButton()
     }
 
-    /**
-     * @summary Reverts the most recent edit recorded by `MainStore` history.
-     */
+    /** @summary Reverts the most recent edit recorded by `MainStore` history. */
     onUndoClick() {
-        let me     = this,
-            store  = me.getStore('items'),
-            result = store?.history?.undo();
-
-        if (result?.status === 'committed') {
-            me.syncHistoryState();
-            me.syncSummary(`Reverted last edit (${integerFormatter.format(store.count)} visible rows).`)
-        }
+        this.applyHistory('undo', 'Reverted last edit')
     }
 
-    /**
-     * @summary Copies reactive `canUndo` and `canRedo` flags from `StoreHistory` into the viewport state provider.
-     * @protected
-     */
+    /** @summary Copies reactive `canUndo` and `canRedo` flags from `StoreHistory` into state. @protected */
     syncHistoryState() {
-        let me      = this,
-            history = me.getStore('items')?.history;
+        let history = this.getStore('items')?.history;
+        if (!this.component || this.component.isDestroyed) return;
 
-        if (!me.component || me.component.isDestroyed) {
-            return
-        }
-
-        me.setState({
-            canRedo: Boolean(history?.canRedo),
-            canUndo: Boolean(history?.canUndo)
-        })
+        this.setState({canRedo: Boolean(history?.canRedo), canUndo: Boolean(history?.canUndo)})
     }
 
-    /**
-     * @summary Aggregates raw-item store totals into state provider metrics without hydrating untouched Turbo rows.
-     * @param {String|null} [statusMessage=null] Optional status banner receipt text
-     * @protected
-     */
+    /** @summary Aggregates raw-item store totals into state without hydrating untouched Turbo rows. @protected */
     syncSummary(statusMessage=null) {
-        let me    = this,
-            store = me.getStore('items');
+        let store = this.getStore('items');
+        if (!store || !this.component || this.component.isDestroyed) return;
 
-        if (!store || !me.component || me.component.isDestroyed) {
-            return
-        }
+        let next = {hasActiveFilters: store.hasActiveFilters(), ...store.getSummary()};
+        if (typeof statusMessage === 'string') next.statusMessage = statusMessage;
 
-        let summary = store.getSummary(),
-            next    = {
-                hasActiveFilters: store.hasActiveFilters(),
-                reviewCount     : summary.reviewCount,
-                totalRows       : summary.totalRows,
-                totalUnits      : summary.totalUnits,
-                totalValue      : summary.totalValue,
-                visibleRows     : summary.visibleRows
-            };
-
-        if (statusMessage !== null) {
-            next.statusMessage = statusMessage
-        }
-
-        me.setState(next)
+        this.setState(next)
     }
 
-    /**
-     * @summary Synchronizes the theme switcher button label and icon to describe the opposite theme.
-     * @protected
-     */
+    /** @summary Synchronizes the theme button label and icon to describe the opposite theme. @protected */
     syncThemeButton() {
-        let me     = this,
-            dark   = me.component.getTheme() === 'neo-theme-neo-dark',
-            button = me.getReference('themeButton');
+        let dark = this.component.getTheme() === 'neo-theme-neo-dark';
 
-        button?.set({
+        this.getReference('themeButton')?.set({
             iconCls: dark ? 'fa-solid fa-sun' : 'fa-solid fa-moon',
             text   : dark ? 'Light theme' : 'Dark theme'
         })

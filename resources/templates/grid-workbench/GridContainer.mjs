@@ -8,8 +8,9 @@ import TextField         from '../../../node_modules/neo.mjs/src/form/field/Text
  * @summary Buffered 50,000-row Data Grid with locked identifier column, inline text and numeric cell editors, and
  * overridable status/category cell renderers.
  *
- * Uses `Neo.grid.plugin.CellEditing` with `Neo.selection.grid.CellModel` so double-clicking or pressing Enter on
- * editable cells writes directly to the store record and feeds `Neo.data.StoreHistory`.
+ * Uses `Neo.grid.plugin.CellEditing` with `Neo.selection.grid.CellModel` so double-clicking editable cells writes
+ * directly to the store record (press Enter or click another cell to save, Escape to cancel) and feeds
+ * `Neo.data.StoreHistory`.
  *
  * @class __APP_NAME__.view.GridContainer
  * @extends Neo.grid.Container
@@ -70,9 +71,10 @@ class GridContainer extends BaseGridContainer {
             editor   : {
                 module   : NumberField,
                 clearable: false,
-                maxValue : 500,
+                maxValue : null,
                 minValue : 0,
-                required : true
+                required : true,
+                wrapValue: false
             },
             renderer: 'up.renderQuantity',
             text    : 'Quantity',
@@ -84,9 +86,11 @@ class GridContainer extends BaseGridContainer {
             editor   : {
                 module   : NumberField,
                 clearable: false,
-                maxValue : 10000,
-                minValue : 1,
-                required : true
+                maxValue : null,
+                minValue : 0,
+                required : true,
+                stepSize : 0.01,
+                wrapValue: false
             },
             text : 'Unit Price',
             type : 'currency',

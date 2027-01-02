@@ -12,8 +12,8 @@ import ViewportController from './ViewportController.mjs';
 
 const currencyFormatter = new Intl.NumberFormat('en-US', {
     currency             : 'USD',
-    maximumFractionDigits: 0,
-    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+    minimumFractionDigits: 2,
     style                : 'currency'
 });
 
@@ -180,7 +180,8 @@ class Viewport extends BaseViewport {
                 cls            : ['gw-search-field'],
                 flex           : 'none',
                 labelText      : 'Search orders',
-                listeners      : {change: 'onSearchChange'},
+                listeners      : {change: 'onFilterChange'},
+                name           : 'search',
                 placeholderText: 'Search order, account, item…',
                 reference      : 'searchField'
             }, {
@@ -189,7 +190,8 @@ class Viewport extends BaseViewport {
                 flex           : 'none',
                 hideLabel      : true,
                 labelText      : 'Category',
-                listeners      : {change: 'onCategoryChange'},
+                listeners      : {change: 'onFilterChange'},
+                name           : 'category',
                 options        : MainStore.categories,
                 placeholderText: 'All categories',
                 reference      : 'categoryField'
@@ -199,7 +201,8 @@ class Viewport extends BaseViewport {
                 flex           : 'none',
                 hideLabel      : true,
                 labelText      : 'Status',
-                listeners      : {change: 'onStatusChange'},
+                listeners      : {change: 'onFilterChange'},
+                name           : 'status',
                 options        : MainStore.statuses,
                 placeholderText: 'All statuses',
                 reference      : 'statusField'
@@ -255,12 +258,53 @@ class Viewport extends BaseViewport {
                 text: data => data.statusMessage
             }
         }, {
-            module   : GridContainer,
-            flex     : 1,
-            reference: 'grid',
-            bind     : {
-                store: 'stores.items'
-            }
+            module: Container,
+            cls   : ['gw-grid-stage'],
+            flex  : 1,
+            layout: {ntype: 'vbox', align: 'stretch'},
+            items : [{
+                module   : GridContainer,
+                flex     : 1,
+                reference: 'grid',
+                bind     : {
+                    store: 'stores.items'
+                }
+            }, {
+                module   : Container,
+                cls      : ['gw-empty-state'],
+                flex     : 'none',
+                layout   : {ntype: 'vbox', align: 'center', pack: 'center'},
+                reference: 'emptyState',
+                vdom     : {role: 'status', 'aria-live': 'polite'},
+                bind     : {
+                    hidden: data => data.visibleRows > 0
+                },
+                items: [{
+                    module: Container,
+                    cls   : ['gw-empty-card'],
+                    flex  : 'none',
+                    layout: {ntype: 'vbox', align: 'center'},
+                    items : [{
+                        module: Component,
+                        cls   : ['gw-empty-title'],
+                        tag   : 'p',
+                        text  : 'No orders match the current filters.'
+                    }, {
+                        module: Component,
+                        cls   : ['gw-empty-copy'],
+                        tag   : 'p',
+                        text  : 'Try another search term or clear filters to restore all 50,000 rows.'
+                    }, {
+                        module         : Button,
+                        cls            : ['gw-btn', 'gw-empty-clear-btn'],
+                        flex           : 'none',
+                        handler        : 'onClearFiltersClick',
+                        reference      : 'emptyClearButton',
+                        text           : 'Clear filters',
+                        useRippleEffect: false
+                    }]
+                }]
+            }]
         }],
         /**
          * @member {Object} layout={ntype:'vbox',align:'stretch'}
@@ -289,12 +333,7 @@ class Viewport extends BaseViewport {
                     module: MainStore
                 }
             }
-        },
-        /**
-         * @member {String} theme='neo-theme-neo-light'
-         * @reactive
-         */
-        theme: 'neo-theme-neo-light'
+        }
     }
 }
 

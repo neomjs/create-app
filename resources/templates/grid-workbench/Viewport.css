@@ -16,6 +16,7 @@
     --gw-review-border   : #f59e0b;
     --gw-review-text     : #92400e;
     --gw-selected-bg     : #d3ecef;
+    --gw-shadow          : 0 8px 24px rgba(15, 23, 42, 0.08);
     --gw-surface         : #ffffff;
     --gw-text            : #334856;
     --gw-title           : #132836;
@@ -69,6 +70,7 @@
     --gw-review-border   : rgba(251, 191, 36, 0.45);
     --gw-review-text     : #fcd34d;
     --gw-selected-bg     : #214552;
+    --gw-shadow          : 0 10px 28px rgba(0, 0, 0, 0.36);
     --gw-surface         : #13202b;
     --gw-text            : #c7d6e2;
     --gw-title           : #f0f7fb;
@@ -216,11 +218,51 @@
     white-space         : normal;
 }
 
+.gw-grid-stage {
+    background-color: transparent;
+    min-height      : 240px;
+    position        : relative;
+}
+
 .gw-grid.neo-grid-container {
     background-color: var(--gw-surface);
     border          : 1px solid var(--gw-border);
     border-radius   : 8px;
     min-height      : 240px;
+}
+
+.gw-empty-state {
+    background-color: transparent;
+    inset           : 44px 16px 16px;
+    pointer-events  : none;
+    position        : absolute;
+    z-index         : 2;
+}
+
+.gw-empty-card {
+    background-color: var(--gw-surface);
+    border          : 1px solid var(--gw-border);
+    border-radius   : 12px;
+    box-shadow      : var(--gw-shadow);
+    gap             : 8px;
+    max-width       : 380px;
+    padding         : 20px 24px;
+    pointer-events  : auto;
+    text-align      : center;
+}
+
+.gw-empty-title {
+    color      : var(--gw-title);
+    font-size  : 14px;
+    font-weight: 700;
+    margin     : 0;
+}
+
+.gw-empty-copy {
+    color      : var(--gw-muted);
+    font-size  : 12.5px;
+    line-height: 1.45;
+    margin     : 0 0 4px;
 }
 
 .gw-grid .neo-grid-cell {

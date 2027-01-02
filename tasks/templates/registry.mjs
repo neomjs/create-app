@@ -36,7 +36,7 @@ export const TEMPLATES = Object.freeze({
             workspace       : 'grid-workbench',
             appName         : 'GridWorkbench',
             useSharedWorkers: 'no',
-            themes          : 'all'
+            themes          : 'neo-theme-neo-light,neo-theme-neo-dark'
         }),
         generate: createGridWorkbench
     })

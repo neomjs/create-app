@@ -9,8 +9,9 @@ import path from 'node:path';
  * @param {String} appPath   The application's directory inside the workspace.
  */
 export default function createGridWorkbench(appName, workspace, appPath) {
-    const slug  = appName.toLowerCase();
-    const files = [
+    const slug          = appName.toLowerCase();
+    const workspaceName = path.basename(workspace);
+    const files         = [
         ['app.html',               path.join(appPath, 'index.html')],
         ['MainModel.mjs',          path.join(appPath, 'model/MainModel.mjs')],
         ['MainStore.mjs',          path.join(appPath, 'store/MainStore.mjs')],
@@ -25,7 +26,13 @@ export default function createGridWorkbench(appName, workspace, appPath) {
     for (const [source, destination] of files) {
         if (!fs.existsSync(destination)) {
             const template = fs.readFileSync(new URL('../../resources/templates/grid-workbench/' + source, import.meta.url), 'utf8');
-            fs.outputFileSync(destination, template.replaceAll('__APP_NAME__', appName).replaceAll('__APP_PATH__', slug));
+            fs.outputFileSync(
+                destination,
+                template
+                    .replaceAll('__APP_NAME__', appName)
+                    .replaceAll('__APP_PATH__', slug)
+                    .replaceAll('__WORKSPACE__', workspaceName)
+            );
         }
     }
 }

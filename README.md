@@ -55,7 +55,7 @@ Use `-w <folder>` and `-n <AppName>` to choose another folder or app name, or `-
 ### Start a 50,000-row Turbo Grid Workbench
 
 Run `npx neo-app@latest --template grid-workbench` in the parent directory where you want your new `grid-workbench/` workspace.
-The starter defaults `themes: all` and `useSharedWorkers: no`, generating a buffered 50,000-row `Neo.grid.Container` backed by a Turbo-mode `Neo.data.Store` (`autoInitRecords: false`), live search and category/status filters (`reapplyOnRecordChange: true`), inline text and numeric cell editing (`Neo.grid.plugin.CellEditing`), non-hydrating summary totals, `Neo.data.StoreHistory` Undo/Redo controls, and a light/dark theme switcher.
+The starter defaults `themes: neo-theme-neo-light,neo-theme-neo-dark` (following your desktop light/dark theme) and `useSharedWorkers: no`, generating a buffered 50,000-row `Neo.grid.Container` backed by a Turbo-mode `Neo.data.Store` (`autoInitRecords: false`), live search and category/status filters (`reapplyOnRecordChange: true`), inline text and numeric cell editing (`Neo.grid.plugin.CellEditing`), non-hydrating summary totals, `Neo.data.StoreHistory` Undo/Redo controls, and a light/dark theme switcher.
 Use `-w <folder>` and `-n <AppName>` to choose another folder or app name, or `-s false` to skip starting the server.
 
 ### Start the standard app
