@@ -10,7 +10,7 @@ import TextField          from '../../../node_modules/neo.mjs/src/form/field/Tex
 import ViewportController from './ViewportController.mjs';
 
 /**
- * @summary Primary SharedWorker workspace hosting a live store list and a detachable inspector panel.
+ * @summary Main SharedWorker workspace hosting a live task list and a detachable inspector panel.
  *
  * @class __APP_NAME__.view.Viewport
  * @extends Neo.container.Viewport
@@ -62,13 +62,13 @@ class Viewport extends BaseViewport {
                 layout: null,
                 items : [{
                     module   : Component,
-                    bind     : {text: data => data.storeSummaryText},
+                    bind     : {text: data => `${data.stores.workspaceItems.count} tasks`},
                     cls      : ['mw-store-summary'],
                     reference: 'store-summary',
                     tag      : 'span'
                 }, {
                     module   : Button,
-                    bind     : {text: data => data.detachButtonText},
+                    bind     : {text: data => data.isDetached ? 'Re-attach' : 'Open in New Window'},
                     cls      : ['mw-detach-btn'],
                     handler  : 'onToggleDetachClick',
                     reference: 'detach-button'
@@ -78,7 +78,7 @@ class Viewport extends BaseViewport {
             module   : Component,
             bind     : {
                 cls : data => ['mw-status-banner', `mw-status-${data.statusTone}`],
-                text: data => data.statusMessage
+                text: 'statusMessage'
             },
             reference: 'status-banner',
             role     : 'status',
@@ -101,7 +101,7 @@ class Viewport extends BaseViewport {
                         module: Component,
                         cls   : ['mw-pane-title'],
                         tag   : 'h2',
-                        text  : 'Shared Store Items'
+                        text  : 'Team Tasks'
                     }, {
                         ntype : 'container',
                         cls   : ['mw-pane-actions'],
@@ -115,22 +115,25 @@ class Viewport extends BaseViewport {
                         }, {
                             module   : Button,
                             cls      : ['mw-primary-btn'],
-                            handler  : 'onAddItemClick',
+                            handler  : 'onAddTaskClick',
                             reference: 'add-item-button',
-                            text     : 'Add Item'
+                            text     : 'Add Task'
                         }]
                     }]
                 }, {
                     module       : TextField,
+                    bind         : {value: 'selected.title'},
                     clearable    : false,
                     cls          : ['mw-quick-edit'],
                     labelPosition: 'top',
-                    labelText    : 'Quick edit selected title (primary window)',
-                    listeners    : {userChange: 'onPrimaryTitleUserChange'},
+                    labelText    : 'Quick edit selected title (main window)',
+                    listeners    : {userChange: 'onFieldChange'},
+                    name         : 'title',
                     reference    : 'primary-title-field'
                 }, {
                     module   : ItemList,
                     bind     : {store: 'stores.workspaceItems'},
+                    listeners: {select: 'onListSelect'},
                     reference: 'item-list'
                 }]
             }, {
@@ -140,8 +143,9 @@ class Viewport extends BaseViewport {
                 tag   : 'section',
                 items : [{
                     ntype    : 'container',
+                    bind     : {hidden: 'isDetached'},
                     cls      : ['mw-popout-host'],
-                    layout   : {ntype: 'fit'},
+                    layout   : null,
                     listeners: {
                         popin : 'onPanelPopin',
                         popout: 'onPanelPopout'
@@ -157,25 +161,25 @@ class Viewport extends BaseViewport {
                     }]
                 }, {
                     ntype    : 'container',
+                    bind     : {hidden: data => !data.isDetached},
                     cls      : ['mw-detached-placeholder'],
-                    hidden   : true,
                     layout   : null,
                     reference: 'detached-placeholder',
                     items    : [{
                         module: Component,
                         cls   : ['mw-placeholder-badge'],
                         tag   : 'span',
-                        text  : 'Detached in Secondary Window'
+                        text  : 'In its own window'
                     }, {
                         module: Component,
                         cls   : ['mw-placeholder-title'],
                         tag   : 'h2',
-                        text  : 'Inspector is running in its own browser window'
+                        text  : 'Inspector is open in a second window'
                     }, {
                         module: Component,
                         cls   : ['mw-placeholder-copy'],
                         tag   : 'p',
-                        text  : 'Edit items here or in the secondary window — both views observe the exact same Neo.data.Store in the App SharedWorker. Closing that window restores the panel here automatically.'
+                        text  : 'Edit tasks in either window — both views observe the same Neo.data.Store in the App SharedWorker. Closing that window returns the inspector here automatically.'
                     }, {
                         ntype : 'container',
                         cls   : ['mw-placeholder-actions'],
@@ -209,16 +213,10 @@ class Viewport extends BaseViewport {
         stateProvider: {
             module: StateProvider,
             data  : {
-                activeCount     : 0,
-                isDetached      : false,
-                selectedRecordId: null,
-                statusMessage   : 'Inspector docked in this window. Open it in a new window to watch one SharedWorker store sync live across both windows.',
-                statusTone      : 'ready',
-                totalCount      : 0
-            },
-            formulas: {
-                detachButtonText: data => data.isDetached ? 'Re-attach' : 'Open in New Window',
-                storeSummaryText: data => `${data.totalCount} items · ${data.activeCount} active`
+                isDetached   : false,
+                selected     : null,
+                statusMessage: 'Inspector is in the main window. Open it in a new window to watch one SharedWorker store sync live across both windows.',
+                statusTone   : 'ready'
             },
             stores: {
                 workspaceItems: {

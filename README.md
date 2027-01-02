@@ -48,7 +48,7 @@ Use `-w <folder>` and `-n <AppName>` to choose another folder or app name, or `-
 ### Start a multi-window SharedWorker workspace
 
 Run `npx neo-app@latest --template multi-window` in the parent directory where you want your new `multi-window/` workspace.
-The starter defaults `useSharedWorkers: true` and `themes: all`, wiring a single live `Neo.data.Store` in the App SharedWorker across a primary workspace window and a detachable inspector panel powered by `Neo.plugin.Popout` and `childapps/detail/`.
+The starter defaults `useSharedWorkers: true` and `themes: neo-theme-neo-light,neo-theme-neo-dark`, wiring a single live `Neo.data.Store` and `Neo.state.Provider` in the App SharedWorker across a main workspace window and a detachable inspector panel powered by `Neo.plugin.Popout` and `childapps/detail/`.
 Editing an item in either window updates both windows immediately with zero `BroadcastChannel` or `localStorage` glue, closing the secondary window restores the panel back into the primary window without state loss, and popup-blocked browsers stay usable with an inline notice.
 Use `-w <folder>` and `-n <AppName>` to choose another folder or app name, or `-s false` to skip starting the server.
 

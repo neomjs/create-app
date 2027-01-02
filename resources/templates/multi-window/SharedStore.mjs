@@ -1,44 +1,44 @@
 import Store from '../../../node_modules/neo.mjs/src/data/Store.mjs';
 
-const seedItems = [{
-    id      : 'item-1',
-    notes   : 'Primary and detached windows read and mutate this exact Neo.data.Store instance inside the App SharedWorker.',
-    owner   : 'Alex',
+const seedTasks = [{
+    id      : 'task-1',
+    notes   : 'Confirm billing webhooks, status page banner, and rollback contacts before Friday release.',
+    owner   : 'Maya',
     priority: 'High',
     status  : 'Active',
-    title   : 'SharedWorker live state sync'
+    title   : 'Finalize Q3 launch checklist'
 }, {
-    id      : 'item-2',
-    notes   : 'Neo.plugin.Popout transfers the live inspector instance when the secondary window connects and returns it on close.',
+    id      : 'task-2',
+    notes   : 'Tighten the welcome steps and add a link to the quick-start video for new workspace invites.',
     owner   : 'Sam',
-    priority: 'High',
+    priority: 'Medium',
     status  : 'In Review',
-    title   : 'Detachable inspector lifecycle'
+    title   : 'Review onboarding email copy'
 }, {
-    id      : 'item-3',
-    notes   : 'The child viewport mirrors the primary window theme automatically as the panel moves across windows.',
+    id      : 'task-3',
+    notes   : 'Line items beyond 12 rows split the totals block across pages; keep the summary footer together.',
     owner   : 'Jordan',
-    priority: 'Medium',
-    status  : 'Ready',
-    title   : 'Cross-window theme handoff'
-}, {
-    id      : 'item-4',
-    notes   : 'If the browser blocks window.open(), the inspector stays docked and fully editable in single-window mode.',
-    owner   : 'Taylor',
-    priority: 'Medium',
+    priority: 'High',
     status  : 'Active',
-    title   : 'Popup-blocked inline fallback'
+    title   : 'Fix invoice PDF page break'
 }, {
-    id      : 'item-5',
-    notes   : 'Editing an item in either window updates both views directly through shared worker memory.',
-    owner   : 'Morgan',
+    id      : 'task-4',
+    notes   : 'Update annual seat discount wording and add examples for mid-cycle plan upgrades.',
+    owner   : 'Taylor',
     priority: 'Low',
     status  : 'Ready',
-    title   : 'Direct worker-memory updates'
+    title   : 'Refresh customer pricing FAQ'
+}, {
+    id      : 'task-5',
+    notes   : 'Waiting on read-only snapshot credentials from infrastructure to verify restore timing.',
+    owner   : 'Morgan',
+    priority: 'Medium',
+    status  : 'Blocked',
+    title   : 'Audit staging database backups'
 }];
 
 /**
- * @summary Single live workspace store shared across browser windows inside the App SharedWorker.
+ * @summary Single live task store shared across browser windows inside the App SharedWorker.
  *
  * @class __APP_NAME__.store.SharedStore
  * @extends Neo.data.Store
@@ -51,17 +51,17 @@ class SharedStore extends Store {
          */
         className: '__APP_NAME__.store.SharedStore',
         /**
-         * Initial workspace records loaded into the SharedWorker store.
+         * Initial team tasks loaded into the SharedWorker store.
          * @member {Object[]} data
          * @reactive
          */
-        data: seedItems,
+        data: seedTasks,
         /**
          * @member {String} keyProperty='id'
          */
         keyProperty: 'id',
         /**
-         * Record schema for shared workspace items.
+         * Record schema for shared team tasks.
          * @member {Object} model
          * @reactive
          */

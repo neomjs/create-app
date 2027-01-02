@@ -24,7 +24,7 @@ export const TEMPLATES = Object.freeze({
             workspace       : 'multi-window',
             appName         : 'MultiWindow',
             useSharedWorkers: 'yes',
-            themes          : 'all'
+            themes          : 'neo-theme-neo-light,neo-theme-neo-dark'
         }),
         generate: createMultiWindow
     })

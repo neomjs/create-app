@@ -9,8 +9,9 @@ import path from 'node:path';
  * @param {String} appPath   The application's directory inside the workspace.
  */
 export default function createMultiWindow(appName, workspace, appPath) {
-    const slug  = appName.toLowerCase();
-    const files = [
+    const slug          = appName.toLowerCase();
+    const workspaceName = path.basename(workspace);
+    const files         = [
         ['app.html',               path.join(appPath, 'index.html')],
         ['SharedStore.mjs',        path.join(appPath, 'store/SharedStore.mjs')],
         ['ItemList.mjs',           path.join(appPath, 'view/ItemList.mjs')],
@@ -30,7 +31,13 @@ export default function createMultiWindow(appName, workspace, appPath) {
     for (const [source, destination] of files) {
         if (!fs.existsSync(destination)) {
             const template = fs.readFileSync(new URL('../../resources/templates/multi-window/' + source, import.meta.url), 'utf8');
-            fs.outputFileSync(destination, template.replaceAll('__APP_NAME__', appName).replaceAll('__APP_PATH__', slug));
+            fs.outputFileSync(
+                destination,
+                template
+                    .replaceAll('__APP_NAME__', appName)
+                    .replaceAll('__APP_PATH__', slug)
+                    .replaceAll('__WORKSPACE__', workspaceName)
+            );
         }
     }
 }

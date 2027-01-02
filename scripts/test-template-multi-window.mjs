@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 /**
  * @summary Contract checks for `--template multi-window`: registry defaults, CLI scaffolding with
- * `useSharedWorkers: true`, SharedWorker childapp wiring (`Neo.plugin.Popout`), idiomatic Neo v14.3
- * source constraints, custom app-name interpolation, and full theme-map resolution without POSIX-only stubs.
+ * `useSharedWorkers: true`, modern `neo-theme-neo-light` / `neo-theme-neo-dark` pairing across main & child apps,
+ * `StateProvider`-driven reactivity (`DetachablePanel` + `ViewportController`), CSS scroll/textarea/selection
+ * invariants, `-s false` next-step output, README `cd <workspace>`, custom app-name interpolation, and non-empty
+ * workspace protection.
  */
 
 import assert          from 'node:assert/strict';
@@ -89,7 +91,7 @@ try {
             workspace       : 'multi-window',
             appName         : 'MultiWindow',
             useSharedWorkers: 'yes',
-            themes          : 'all'
+            themes          : 'neo-theme-neo-light,neo-theme-neo-dark'
         });
 
         const merged = applyTemplateDefaults('multi-window', {appName: 'ControlDesk'});
@@ -97,7 +99,7 @@ try {
         assert.equal(merged.appName, 'ControlDesk', 'explicit appName is preserved');
         assert.equal(merged.workspace, 'multi-window');
         assert.equal(merged.useSharedWorkers, 'yes');
-        assert.equal(merged.themes, 'all');
+        assert.equal(merged.themes, 'neo-theme-neo-light,neo-theme-neo-dark');
 
         const listed = spawnSync(process.execPath, [generator, '--list-templates', '--json'], {
             cwd: root, encoding: 'utf8', stdio: 'pipe', timeout: 5000
@@ -107,10 +109,10 @@ try {
         const entry = JSON.parse(listed.stdout).find(item => item.name === 'multi-window');
         assert.ok(entry, '--list-templates --json includes multi-window');
         assert.equal(entry.defaults.useSharedWorkers, 'yes');
-        assert.equal(entry.defaults.themes, 'all')
+        assert.equal(entry.defaults.themes, 'neo-theme-neo-light,neo-theme-neo-dark')
     }
 
-    // ── CLI scaffold (--skip-install): SharedWorker config, childapp wiring, and Neo idioms ──────
+    // ── CLI scaffold (--skip-install): SharedWorker config, StateProvider bindings, CSS, and idioms ─
     {
         const workspace = 'mw-default';
         const result    = spawnSync(process.execPath, [
@@ -148,12 +150,16 @@ try {
         const myApps        = readJson(workspace, 'buildScripts/myApps.json');
 
         assert.equal(primaryConfig.useSharedWorkers, true, 'primary neo-config.json enables SharedWorkers');
+        assert.deepEqual(primaryConfig.themes, ['neo-theme-neo-light', 'neo-theme-neo-dark'],
+            'primary neo-config.json pairs modern neo-light and neo-dark themes');
         assert.equal(primaryConfig.appPath, '../../apps/multiwindow/app.mjs');
         assert.equal(primaryConfig.basePath, '../../');
         assert.equal(primaryConfig.workerBasePath, '../../node_modules/neo.mjs/src/worker/');
 
         assert.equal(childConfig.useSharedWorkers, true, 'childapp neo-config.json enables SharedWorkers');
         assert.equal(childConfig.themeCatalog, true, 'childapp neo-config.json enables themeCatalog for theme mirroring');
+        assert.deepEqual(childConfig.themes, ['neo-theme-neo-light', 'neo-theme-neo-dark'],
+            'childapp neo-config.json pairs modern neo-light and neo-dark themes');
         assert.equal(childConfig.appPath, '../../apps/multiwindow/childapps/detail/app.mjs');
         assert.equal(childConfig.basePath, '../../../../');
         assert.equal(childConfig.mainPath, '../node_modules/neo.mjs/src/Main.mjs');
@@ -202,16 +208,33 @@ try {
             assert.match(source, /export default Neo\.setupClass\(/, `${rel} registers with Neo.setupClass`)
         }
 
-        const viewport   = read(workspace, 'apps/multiwindow/view/Viewport.mjs');
-        const controller = read(workspace, 'apps/multiwindow/view/ViewportController.mjs');
-        const panel      = read(workspace, 'apps/multiwindow/view/DetachablePanel.mjs');
+        const viewport    = read(workspace, 'apps/multiwindow/view/Viewport.mjs');
+        const controller  = read(workspace, 'apps/multiwindow/view/ViewportController.mjs');
+        const panel       = read(workspace, 'apps/multiwindow/view/DetachablePanel.mjs');
+        const viewportCss = read(workspace, 'resources/css/src/apps/multiwindow/Viewport.css');
+        const panelCss    = read(workspace, 'resources/css/src/apps/multiwindow/DetachablePanel.css');
+        const readme      = read(workspace, 'README.md');
 
         assert.match(viewport, /src\/plugin\/Popout\.mjs/, 'Viewport reuses Neo.plugin.Popout');
         assert.match(viewport, /url\s*:\s*'\.\/childapps\/detail\/index\.html'/, 'Popout targets ./childapps/detail/index.html');
         assert.match(viewport, /popin\s*:\s*'onPanelPopin'/, 'Viewport binds popin event');
         assert.match(viewport, /popout\s*:\s*'onPanelPopout'/, 'Viewport binds popout event');
+        assert.match(viewport, /selected\s*:\s*null/, 'Viewport keeps selected record in StateProvider data');
+        assert.match(viewport, /data\.stores\.workspaceItems\.count/, 'Viewport binds header task count reactively to store.count');
 
-        // Verify AC2/AC3 refinement: detached state flips ONLY in onPanelPopout / onPanelPopin, never on open()/close() alone
+        // RA-1: StateProvider bindings replace manual syncing in controller and panel
+        assert.doesNotMatch(controller, /syncFromStore|syncPrimaryQuickEdit|syncStoreSummary|syncDetachedPresentation|recordChange/,
+            'ViewportController contains zero manual sync methods or store listeners');
+        assert.doesNotMatch(panel, /syncFromStore|syncDetachedPresentation|recordChange|onTitleUserChange|onNotesUserChange/,
+            'DetachablePanel delegates all syncing to StateProvider bindings');
+        assert.match(panel, /value\s*:\s*'selected\.title'/, 'DetachablePanel binds fields directly to selected record paths');
+        assert.match(panel, /In its own window.*In the main window/, 'DetachablePanel binds mode badge to isDetached');
+        assert.match(panel, /hidden\s*:\s*data\s*=>\s*!data\.isDetached/, 'DetachablePanel binds Re-attach button hidden to isDetached');
+        assert.match(controller, /onFieldChange\(\{component,\s*value\}\)/, 'ViewportController exposes one write-back onFieldChange handler');
+        assert.ok(panel.trim().split('\n').length <= 150, 'DetachablePanel stays concise (~130 LOC)');
+        assert.ok(controller.trim().split('\n').length <= 165, 'ViewportController stays concise (~150 LOC)');
+
+        // Truthful detached state: flips ONLY in onPanelPopout / onPanelPopin, never on open()/close() alone
         const sliceMethod = (source, signature, nextSignature) => {
             const start = source.indexOf(`\n    ${signature}`);
             const end   = source.indexOf(`\n    ${nextSignature}`, start + 1);
@@ -219,10 +242,10 @@ try {
             assert.ok(start > -1 && end > start, `located method ${signature}`);
             return source.slice(start, end)
         };
-        const toggleBody   = sliceMethod(controller, 'async onToggleDetachClick()', 'selectRecord(');
-        const reattachBody = sliceMethod(controller, 'async onReattachClick()', 'onStoreMutation(');
-        const popoutBody   = sliceMethod(controller, 'onPanelPopout(', 'onPrimaryTitleUserChange(');
-        const popinBody    = sliceMethod(controller, 'onPanelPopin(', 'onPanelPopout(');
+        const toggleBody   = sliceMethod(controller, 'async onToggleDetachClick()', 'selectTask(');
+        const reattachBody = sliceMethod(controller, 'async onReattachClick()', 'async onToggleDetachClick()');
+        const popoutBody   = sliceMethod(controller, 'onPanelPopout(', 'async onReattachClick()');
+        const popinBody    = sliceMethod(controller, 'onPanelPopin()', 'onPanelPopout(');
 
         assert.doesNotMatch(toggleBody, /isDetached\s*:\s*true/, 'onToggleDetachClick does not announce detached before popout');
         assert.match(toggleBody, /Popup blocked/, 'onToggleDetachClick handles popup-blocked fallback inline');
@@ -230,20 +253,33 @@ try {
         assert.match(popoutBody, /isDetached\s*:\s*true/, 'onPanelPopout sets isDetached on real transfer');
         assert.match(popinBody, /isDetached\s*:\s*false/, 'onPanelPopin clears isDetached on real return');
 
-        assert.match(panel, /detached_\s*:\s*false/, 'DetachablePanel declares reactive detached_ config');
-        assert.match(panel, /store_\s*:\s*null/, 'DetachablePanel declares reactive store_ config');
-        assert.match(panel, /selectedRecordId_\s*:\s*null/, 'DetachablePanel declares reactive selectedRecordId_ config');
+        // RA-2 & RA-3 CSS contracts: real scrolling, 4-row Notes textarea, selected row highlight
+        assert.match(viewportCss, /\.mw-viewport\s*\{[^}]*display:\s*block;[^}]*overflow:\s*auto;/s,
+            'Viewport.css uses block scrolling so flex children cannot shrink out of reach');
+        assert.match(viewportCss, /:is\(\.neo-selected,\s*\[aria-selected="true"\]\)/,
+            'Viewport.css highlights the selected list row');
+        assert.match(panelCss, /\.neo-textarea\.label-top\s+textarea\.neo-textfield-input/,
+            'DetachablePanel.css gives the 4-row Notes textarea explicit readable height');
+        assert.match(panelCss, /\.mw-panel\s*>\s*\*/,
+            'DetachablePanel.css prevents flex shrinking in narrow/short detached windows');
+
+        // RA-4: Generated README includes cd <workspace> before npm commands
+        assert.match(readme, new RegExp(`cd ${workspace}\\n\\s*npm run server-start`),
+            'README instructs cd <workspace> before npm run server-start');
+        assert.match(readme, new RegExp(`cd ${workspace}\\n\\s*npm run build-all`),
+            'README instructs cd <workspace> before npm run build-all');
 
         // Zero leftover template placeholders anywhere in the scaffolded workspace
         for (const file of walkFiles(path.join(root, workspace))) {
             const content = fs.readFileSync(file, 'utf8');
 
             assert.ok(!content.includes('__APP_NAME__'), `${path.relative(root, file)} has no leftover __APP_NAME__`);
-            assert.ok(!content.includes('__APP_PATH__'), `${path.relative(root, file)} has no leftover __APP_PATH__`)
+            assert.ok(!content.includes('__APP_PATH__'), `${path.relative(root, file)} has no leftover __APP_PATH__`);
+            assert.ok(!content.includes('__WORKSPACE__'), `${path.relative(root, file)} has no leftover __WORKSPACE__`)
         }
     }
 
-    // ── Custom app name, full theme-map resolution, and non-empty workspace protection ───────────
+    // ── Custom app name, modern theme-map resolution, -s false next steps, and non-empty guard ───
     {
         const workspace = 'mw-custom';
         const binDir    = createNpmStubBin('stub-bin');
@@ -262,20 +298,25 @@ try {
 
         assert.equal(result.status, 0, result.stderr);
 
+        // RA-4: -s false CLI output tells the user how to enter the workspace and start the server
+        assert.match(result.stdout, new RegExp(`cd ${workspace}`), '-s false output prints cd <workspace>');
+        assert.match(result.stdout, /npm run server-start/, '-s false output prints npm run server-start');
+
         const primaryConfig = readJson(workspace, 'apps/controldesk/neo-config.json');
         const childConfig   = readJson(workspace, 'apps/controldesk/childapps/detail/neo-config.json');
         const childApp      = read(workspace, 'apps/controldesk/childapps/detail/app.mjs');
 
         assert.equal(primaryConfig.useSharedWorkers, true, 'custom app enables SharedWorkers');
         assert.deepEqual(primaryConfig.themes,
-            ['neo-theme-light', 'neo-theme-dark', 'neo-theme-neo-light', 'neo-theme-neo-dark'],
-            'themes: all expands to every mapped theme with engine defaults first');
+            ['neo-theme-neo-light', 'neo-theme-neo-dark'],
+            'default multi-window themes expand to the modern Neo light/dark pair');
         assert.equal(childConfig.appPath, '../../apps/controldesk/childapps/detail/app.mjs');
         assert.match(childApp, /name\s*:\s*'ControlDeskDetail'/);
         assert.ok(exists(workspace, 'resources/css/src/apps/controldesk/Viewport.css'));
         assert.ok(exists(workspace, 'resources/css/src/apps/controldesk/DetachablePanel.css'));
-        assert.ok(exists(workspace, 'resources/css/theme-neo/apps/controldesk'), 'mapped theme folders created for custom app');
+        assert.ok(exists(workspace, 'resources/css/theme-neo/apps/controldesk'), 'mapped theme-neo folder created for custom app');
         assert.match(read(workspace, 'index.html'), /href="\.\/apps\/controldesk\/"/);
+        assert.match(read(workspace, 'README.md'), /cd mw-custom/, 'README interpolates custom workspace folder');
 
         // Re-running into a non-empty workspace refuses to overwrite user files
         const readmePath = path.join(root, workspace, 'README.md');

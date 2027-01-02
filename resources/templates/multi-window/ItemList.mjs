@@ -21,12 +21,7 @@ class ItemList extends List {
         /**
          * @member {String} displayField='title'
          */
-        displayField: 'title',
-        /**
-         * @member {Number|null} selectedIndex=0
-         * @reactive
-         */
-        selectedIndex: 0
+        displayField: 'title'
     }
 
     /**
@@ -41,7 +36,7 @@ class ItemList extends List {
         return [{
             cls: ['mw-item-row-top'],
             cn : [
-                {tag: 'span', cls: ['mw-item-title'], text: record.title || 'Untitled item'},
+                {tag: 'span', cls: ['mw-item-title'], text: record.title || 'Untitled task'},
                 {tag: 'span', cls: ['mw-pill', `mw-status-pill-${statusSlug}`], text: record.status || 'Active'}
             ]
         }, {
