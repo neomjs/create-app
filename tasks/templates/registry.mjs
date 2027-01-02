@@ -1,3 +1,4 @@
+import createAgentApp    from './agentApp.mjs';
 import createGridWorkbench from './gridWorkbench.mjs';
 import createMultiWindow   from './multiWindow.mjs';
 import createPortfolio     from '../createPortfolio.mjs';
@@ -39,6 +40,18 @@ export const TEMPLATES = Object.freeze({
             themes          : 'neo-theme-neo-light,neo-theme-neo-dark'
         }),
         generate: createGridWorkbench
+    }),
+    'agent-app': Object.freeze({
+        name          : 'agent-app',
+        summary       : 'Neural Link live workspace: a multi-view state provider, data store and prompt cookbook.',
+        requiresAgent : true,
+        defaults      : Object.freeze({
+            workspace       : 'agent-app',
+            appName         : 'AgentApp',
+            useSharedWorkers: 'no',
+            themes          : 'all'
+        }),
+        generate: createAgentApp
     })
 });
 

@@ -140,14 +140,14 @@ if (programOpts.listTemplates) {
     const templates = listTemplates();
 
     if (programOpts.json) {
-        console.log(JSON.stringify(templates.map(({name, summary, defaults}) => ({name, summary, defaults})), null, 2));
+        console.log(JSON.stringify(templates.map(({name, summary, defaults, requiresAgent}) => ({name, summary, defaults, requiresAgent: Boolean(requiresAgent)})), null, 2));
     } else {
-        for (const {name, summary, defaults} of templates) {
+        for (const {name, summary, defaults, requiresAgent} of templates) {
             const flags = Object.entries(defaults).map(([key, value]) => {
                 const option = program.options.find(option => option.attributeName() === key);
                 return `${option?.long ?? `--${key}`} ${value}`;
             }).join(' ');
-            console.log(`${name}: ${summary}\n  defaults: ${flags}`);
+            console.log(`${name}: ${summary}${requiresAgent ? ' (requires the coding-agent layer)' : ''}\n  defaults: ${flags}`);
         }
     }
 
@@ -181,6 +181,12 @@ if (selectedTemplate && !programOpts.info) {
     if (programOpts.agentOnly) program.error('--template creates a new workspace; --agent-only updates an existing one.');
     if (programOpts.upgrade)   program.error('--template creates a new workspace; --upgrade updates an existing one.');
     applyTemplateDefaults(selectedTemplate, programOpts);
+
+    // A starter built on the Neural Link needs the coding-agent layer; the starter's own value is never guessed true,
+    // so an explicit --no-agent is rejected here, before anything is written.
+    if (selectedTemplate.requiresAgent && programOpts.agent === false) {
+        program.error(`The ${selectedTemplate.name} starter needs the coding-agent layer, because its views are driven through the Neural Link. Re-run without --no-agent.`);
+    }
 
     if (!/^[A-Za-z][A-Za-z0-9]*$/.test(programOpts.appName)) {
         program.error('Choose an app name containing letters and digits, starting with a letter (for example MyPortfolio).');
