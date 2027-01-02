@@ -32,8 +32,118 @@ export const NEEDS_BUILD_TOOLS = [
     'bundle-monaco', 'create-theme', 'generate-docs-json'
 ];
 
+/**
+ * @summary Builds the canonical `package.json` manifest object for a Neo.mjs workspace.
+ * @param {String}  [appName='workspace']
+ * @param {Boolean} [agent=true] Include the coding-agent layer (`neo-agent-skills` and `scripts.prepare`)
+ * @returns {Object}
+ */
+export function buildPackageJsonSpec(appName = 'workspace', agent = true) {
+    const packageJson = {
+        name   : appName.toLowerCase(),
+        version: '0.1.0',
+        private: true,
+        type   : 'module',
+        scripts: {
+            "add-build-tools"    : ADD_BUILD_TOOLS,
+            "add-config"         : "node ./node_modules/neo.mjs/buildScripts/create/addConfig.mjs",
+            "add-reactive-tags"  : "node ./node_modules/neo.mjs/buildScripts/helpers/addReactiveTags.mjs",
+            "build-all"          : "node ./node_modules/neo.mjs/buildScripts/build/all.mjs -n",
+            "build-all-questions": "node ./node_modules/neo.mjs/buildScripts/build/all.mjs",
+            "build-dist-esm"     : "node ./node_modules/neo.mjs/buildScripts/build/esmodules.mjs",
+            "build-highlightjs"  : "node ./node_modules/neo.mjs/buildScripts/build/highlightJs.mjs",
+            "build-themes"       : "node ./node_modules/neo.mjs/buildScripts/build/themes.mjs",
+            "build-threads"      : "node ./node_modules/neo.mjs/buildScripts/webpack/buildThreads.mjs",
+            "bundle-browser-deps": "npm run bundle-parse5 && npm run bundle-marked && npm run bundle-mermaid && npm run bundle-monaco && npm run build-highlightjs",
+            "bundle-marked"      : "node ./node_modules/neo.mjs/buildScripts/build/marked.mjs",
+            "bundle-mermaid"     : "node ./node_modules/neo.mjs/buildScripts/build/mermaid.mjs",
+            "bundle-monaco"      : "node ./node_modules/neo.mjs/buildScripts/build/monaco.mjs",
+            "bundle-parse5"      : "node ./node_modules/neo.mjs/buildScripts/build/parse5.mjs",
+            "check-reactive-tags": "node ./node_modules/neo.mjs/buildScripts/helpers/checkReactiveTags.mjs",
+            "copy-examples"      : "node ./buildScripts/copyExamples.mjs",
+            "create-app"         : "node ./node_modules/neo.mjs/buildScripts/create/app.mjs",
+            "create-app-minimal" : "node ./node_modules/neo.mjs/buildScripts/create/appMinimal.mjs",
+            "create-class"       : "node ./node_modules/neo.mjs/buildScripts/create/class.mjs",
+            "create-component"   : "node ./node_modules/neo.mjs/buildScripts/create/component.mjs",
+            "create-theme"       : "node ./node_modules/neo.mjs/buildScripts/create/theme.mjs",
+            "generate-docs-json" : "node ./node_modules/neo.mjs/buildScripts/docs/generateDocsJson.mjs",
+            // The engine package ships no generated bundles, and an install replaces node_modules/neo.mjs, so every
+            // install rebuilds the two the engine imports at module scope. The others load lazily: bundle-browser-deps.
+            // It installs nothing inside the engine: the engine's build scripts resolve the workspace's packages.
+            "postinstall"        : "npm run bundle-parse5 && npm run bundle-marked",
+            // The app it opens lives in that script as data (createServerScript.mjs), never in this shell line
+            "server-start"       : "node ./buildScripts/server.mjs",
+            "watch-themes"       : "node ./node_modules/neo.mjs/buildScripts/helpers/watchThemes.mjs"
+        },
+        dependencies: {
+            "neo.mjs": "^14.3.0"
+        },
+        devDependencies: {
+            "@fortawesome/fontawesome-free": "^7.3.1",
+            "@playwright/test"             : "^1.63.0",
+            "acorn"                        : "^8.19.0",
+            "astring"                      : "^1.9.0",
+            "autoprefixer"                 : "^10.6.1",
+            "chalk"                        : "^6.0.1",
+            "commander"                    : "^15.0.0",
+            "cssnano"                      : "^10.0.0",
+            "envinfo"                      : "^7.21.0",
+            "esbuild"                      : "^0.28.2",
+            "fast-glob"                    : "^3.3.3",
+            "fs-extra"                     : "^11.4.1",
+            "gray-matter"                  : "^4.0.3",
+            "highlight.js"                 : "^11.12.0",
+            "html-minifier-terser"         : "^7.2.0",
+            "inquirer"                     : "^16.0.0",
+            "js-yaml"                      : "^5.4.3",
+            "marked"                       : "^18.1.0",
+            "mermaid"                      : "^13.0.0",
+            "monaco-editor"                : "0.58.0",
+            "parse5"                       : "^8.0.1",
+            "postcss"                      : "^8.5.29",
+            "postcss-selector-parser"      : "^7.1.7",
+            "semver"                       : "^7.8.5",
+            "terser"                       : "^5.51.2",
+            "webpack"                      : "^5.111.1",
+            "webpack-cli"                  : "^7.2.3",
+            "ws"                           : "^8.22.0"
+        },
+        // npm reads overrides only in the root project, so the engine's floors reach the app's own install
+        // through this copy alone. check-engine-parity.mjs keeps it equal to the pinned release's.
+        overrides: {
+            "dompurify"  : "^3.5.0",
+            "gray-matter": {"js-yaml": "^3.15.2"}
+        }
+    };
+
+    // A workspace installs what its first run runs. The build tools stand as a recipe, and addBuildTools.mjs
+    // installs them and declares them in devDependencies.
+    const split = firstRun => Object.fromEntries(
+        Object.entries(packageJson.devDependencies).filter(([name]) => FIRST_RUN.has(name) === firstRun)
+    );
+
+    packageJson.neo             = {buildTools: split(false)};
+    packageJson.devDependencies = split(true);
+
+    for (const name of NEEDS_BUILD_TOOLS) {
+        packageJson.scripts[name] = `${ADD_BUILD_TOOLS} && ${packageJson.scripts[name]}`
+    }
+
+    if (agent) {
+        Object.assign(packageJson.scripts, agentScripts);
+        packageJson.devDependencies['neo-agent-skills'] = AGENT_SKILLS_RANGE;
+
+        // Both blocks are written alphabetically; an added key keeps that order.
+        packageJson.scripts         = Object.fromEntries(Object.entries(packageJson.scripts).sort(([a], [b]) => a.localeCompare(b)));
+        packageJson.devDependencies = Object.fromEntries(Object.entries(packageJson.devDependencies).sort(([a], [b]) => a.localeCompare(b)))
+    }
+
+    return packageJson
+}
+
 export default {
     /**
+     * @summary Writes the canonical workspace `package.json` into the target folder.
      * @param {String}  appName
      * @param {String}  folder
      * @param {Object}  fs
@@ -42,104 +152,7 @@ export default {
      * @param {Boolean} [agent=true] Add the coding-agent layer: the `app` skills, materialized by the workspace's own install
      */
     init(appName, folder, fs, os, path, agent = true) {
-        const packageJson = {
-            name   : appName.toLowerCase(),
-            version: '0.1.0',
-            private: true,
-            type   : 'module',
-            scripts: {
-                "add-build-tools"    : ADD_BUILD_TOOLS,
-                "add-config"         : "node ./node_modules/neo.mjs/buildScripts/create/addConfig.mjs",
-                "add-reactive-tags"  : "node ./node_modules/neo.mjs/buildScripts/helpers/addReactiveTags.mjs",
-                "build-all"          : "node ./node_modules/neo.mjs/buildScripts/build/all.mjs -n",
-                "build-all-questions": "node ./node_modules/neo.mjs/buildScripts/build/all.mjs",
-                "build-dist-esm"     : "node ./node_modules/neo.mjs/buildScripts/build/esmodules.mjs",
-                "build-highlightjs"  : "node ./node_modules/neo.mjs/buildScripts/build/highlightJs.mjs",
-                "build-themes"       : "node ./node_modules/neo.mjs/buildScripts/build/themes.mjs",
-                "build-threads"      : "node ./node_modules/neo.mjs/buildScripts/webpack/buildThreads.mjs",
-                "bundle-browser-deps": "npm run bundle-parse5 && npm run bundle-marked && npm run bundle-mermaid && npm run bundle-monaco && npm run build-highlightjs",
-                "bundle-marked"      : "node ./node_modules/neo.mjs/buildScripts/build/marked.mjs",
-                "bundle-mermaid"     : "node ./node_modules/neo.mjs/buildScripts/build/mermaid.mjs",
-                "bundle-monaco"      : "node ./node_modules/neo.mjs/buildScripts/build/monaco.mjs",
-                "bundle-parse5"      : "node ./node_modules/neo.mjs/buildScripts/build/parse5.mjs",
-                "check-reactive-tags": "node ./node_modules/neo.mjs/buildScripts/helpers/checkReactiveTags.mjs",
-                "copy-examples"      : "node ./buildScripts/copyExamples.mjs",
-                "create-app"         : "node ./node_modules/neo.mjs/buildScripts/create/app.mjs",
-                "create-app-minimal" : "node ./node_modules/neo.mjs/buildScripts/create/appMinimal.mjs",
-                "create-class"       : "node ./node_modules/neo.mjs/buildScripts/create/class.mjs",
-                "create-component"   : "node ./node_modules/neo.mjs/buildScripts/create/component.mjs",
-                "create-theme"       : "node ./node_modules/neo.mjs/buildScripts/create/theme.mjs",
-                "generate-docs-json" : "node ./node_modules/neo.mjs/buildScripts/docs/generateDocsJson.mjs",
-                // The engine package ships no generated bundles, and an install replaces node_modules/neo.mjs, so every
-                // install rebuilds the two the engine imports at module scope. The others load lazily: bundle-browser-deps.
-                // It installs nothing inside the engine: the engine's build scripts resolve the workspace's packages.
-                "postinstall"        : "npm run bundle-parse5 && npm run bundle-marked",
-                // The app it opens lives in that script as data (createServerScript.mjs), never in this shell line
-                "server-start"       : "node ./buildScripts/server.mjs",
-                "watch-themes"       : "node ./node_modules/neo.mjs/buildScripts/helpers/watchThemes.mjs"
-            },
-            dependencies: {
-                "neo.mjs": "^14.3.0"
-            },
-            devDependencies: {
-                "@fortawesome/fontawesome-free": "^7.3.1",
-                "@playwright/test"             : "^1.63.0",
-                "acorn"                        : "^8.19.0",
-                "astring"                      : "^1.9.0",
-                "autoprefixer"                 : "^10.6.1",
-                "chalk"                        : "^6.0.1",
-                "commander"                    : "^15.0.0",
-                "cssnano"                      : "^10.0.0",
-                "envinfo"                      : "^7.21.0",
-                "esbuild"                      : "^0.28.2",
-                "fast-glob"                    : "^3.3.3",
-                "fs-extra"                     : "^11.4.1",
-                "gray-matter"                  : "^4.0.3",
-                "highlight.js"                 : "^11.12.0",
-                "html-minifier-terser"         : "^7.2.0",
-                "inquirer"                     : "^16.0.0",
-                "js-yaml"                      : "^5.4.3",
-                "marked"                       : "^18.1.0",
-                "mermaid"                      : "^13.0.0",
-                "monaco-editor"                : "0.58.0",
-                "parse5"                       : "^8.0.1",
-                "postcss"                      : "^8.5.29",
-                "postcss-selector-parser"      : "^7.1.7",
-                "semver"                       : "^7.8.5",
-                "terser"                       : "^5.51.2",
-                "webpack"                      : "^5.111.1",
-                "webpack-cli"                  : "^7.2.3",
-                "ws"                           : "^8.22.0"
-            },
-            // npm reads overrides only in the root project, so the engine's floors reach the app's own install
-            // through this copy alone. check-engine-parity.mjs keeps it equal to the pinned release's.
-            overrides: {
-                "dompurify"  : "^3.5.0",
-                "gray-matter": {"js-yaml": "^3.15.2"}
-            }
-        };
-
-        // A workspace installs what its first run runs. The build tools stand as a recipe, and addBuildTools.mjs
-        // installs them and declares them in devDependencies.
-        const split = firstRun => Object.fromEntries(
-            Object.entries(packageJson.devDependencies).filter(([name]) => FIRST_RUN.has(name) === firstRun)
-        );
-
-        packageJson.neo             = {buildTools: split(false)};
-        packageJson.devDependencies = split(true);
-
-        for (const name of NEEDS_BUILD_TOOLS) {
-            packageJson.scripts[name] = `${ADD_BUILD_TOOLS} && ${packageJson.scripts[name]}`
-        }
-
-        if (agent) {
-            Object.assign(packageJson.scripts, agentScripts);
-            packageJson.devDependencies['neo-agent-skills'] = AGENT_SKILLS_RANGE;
-
-            // Both blocks are written alphabetically; an added key keeps that order.
-            packageJson.scripts         = Object.fromEntries(Object.entries(packageJson.scripts).sort(([a], [b]) => a.localeCompare(b)));
-            packageJson.devDependencies = Object.fromEntries(Object.entries(packageJson.devDependencies).sort(([a], [b]) => a.localeCompare(b)))
-        }
+        const packageJson = buildPackageJsonSpec(appName, agent);
 
         fs.writeFileSync(
             path.join(folder, 'package.json'),

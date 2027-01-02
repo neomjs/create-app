@@ -68,6 +68,90 @@ export function resolveUseMemory(value) {
     return value === true || value === 'yes'
 }
 
+const
+    plainVersionRangeRe      = /^[\^~=]?\s*(\d+)\.(\d+)\.(\d+)$/,
+    prereleaseVersionRangeRe = /^[\^~=]?\s*(\d+)\.(\d+)\.(\d+)-([0-9A-Za-z.-]+)(?:\+[0-9A-Za-z.-]+)?$/,
+    compareSemverTuples      = (a, b) => (a[0] - b[0]) || (a[1] - b[1]) || (a[2] - b[2]);
+
+/**
+ * @summary Classifies an existing workspace package version range against the canonical target range this release
+ * writes, ensuring upgrades never move backwards or overwrite custom sources.
+ *
+ * Only missing values and plain `^`, `~`, `=`, or exact `x.y.z` ranges strictly older than `targetRange` classify as
+ * `'upgrade'`. Strictly newer plain or prerelease versions classify as `'kept-newer'`; everything else (`file:...`,
+ * `github:...`, `workspace:*`, `>=...`, `*`, `latest`, compound ranges, pins with a different operator at the same
+ * tuple, non-string overrides, or lower/equal prereleases) classifies as `'kept-custom'`.
+ * @param {String|undefined} range
+ * @param {String}           targetRange
+ * @returns {'upgrade'|'up-to-date'|'kept-newer'|'kept-custom'}
+ */
+export function classifyVersionRange(range, targetRange) {
+    if (range === undefined || range === null) {
+        return 'upgrade'
+    }
+
+    if (typeof range !== 'string') {
+        return 'kept-custom'
+    }
+
+    const
+        current = range.trim(),
+        target  = String(targetRange ?? '').trim();
+
+    if (!current) {
+        return 'upgrade'
+    }
+
+    if (current === target) {
+        return 'up-to-date'
+    }
+
+    const targetMatch = target.match(plainVersionRangeRe);
+
+    if (!targetMatch) {
+        return 'kept-custom'
+    }
+
+    const
+        targetTuple  = [Number(targetMatch[1]), Number(targetMatch[2]), Number(targetMatch[3])],
+        currentPlain = current.match(plainVersionRangeRe);
+
+    if (currentPlain) {
+        const cmp = compareSemverTuples(
+            [Number(currentPlain[1]), Number(currentPlain[2]), Number(currentPlain[3])],
+            targetTuple
+        );
+
+        if (cmp < 0) return 'upgrade';
+        if (cmp > 0) return 'kept-newer';
+        return 'kept-custom'
+    }
+
+    const currentPrerelease = current.match(prereleaseVersionRangeRe);
+
+    if (currentPrerelease) {
+        const cmp = compareSemverTuples(
+            [Number(currentPrerelease[1]), Number(currentPrerelease[2]), Number(currentPrerelease[3])],
+            targetTuple
+        );
+
+        return cmp > 0 ? 'kept-newer' : 'kept-custom'
+    }
+
+    return 'kept-custom'
+}
+
+/**
+ * @summary Decides whether a workspace's version range is missing or strictly older than the target range this release
+ * writes.
+ * @param {String|undefined} range
+ * @param {String}           targetRange
+ * @returns {Boolean}
+ */
+export function shouldUpgradeRange(range, targetRange) {
+    return classifyVersionRange(range, targetRange) === 'upgrade'
+}
+
 /**
  * @summary Decides whether a workspace's `neo-agent-skills` range is older than the one this release writes.
  * Only missing values, `^`, `~`, `=`, and exact `x.y.z` versions can be stale. Everything else (`>=2.33.1`, `*`,
@@ -77,13 +161,7 @@ export function resolveUseMemory(value) {
  * @returns {Boolean}
  */
 export function shouldUpgradeSkillsRange(range, targetRange = AGENT_SKILLS_RANGE) {
-    const [current, target] = [range ?? '', targetRange].map(text => String(text).trim().replace(/^[\^~=]\s*/, ''));
-
-    return !current || (
-        /^\d+\.\d+\.\d+$/.test(current) &&
-        /^\d+\.\d+\.\d+$/.test(target) &&
-        current.localeCompare(target, 'en', {numeric: true}) < 0
-    )
+    return shouldUpgradeRange(range, targetRange)
 }
 
 /**
